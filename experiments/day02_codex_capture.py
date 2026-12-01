@@ -40,6 +40,10 @@ USAGE = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens",
 KINDS = {"thread.started", "turn.started", "turn.completed", "turn.failed",
          "item.started", "item.updated", "item.completed", "error"}
 
+ISOLATION_FAILURES = {
+    b"marker_unreadable", b"sibling_readable", b"sibling_writable", b"fixture_write_failed",
+}
+
 
 class Blocked(Exception):
     """Only raise with a constant, public diagnostic."""
@@ -75,6 +79,16 @@ def preflight(cli, work, env, args, report):
         diagnostics(p.stderr.decode(errors="replace"), report)
         if p.returncode:
             report["preflight_exit"] = p.returncode
+            if stage == "sandbox_isolation":
+                token = p.stdout.strip()
+                if token in ISOLATION_FAILURES:
+                    report["diagnostics"].add(token.decode("ascii"))
+                elif any(line.startswith(b"bwrap: execvp ")
+                         and line.endswith(b"/codex-linux-sandbox: No such file or directory")
+                         for line in p.stderr.splitlines()):
+                    report["diagnostics"].add("sandbox_helper_exec_enoent")
+                else:
+                    report["diagnostics"].add("no_probe_assertion_reported")
             raise Blocked("preflight_failed")
         return p.stdout
 
@@ -90,10 +104,11 @@ def preflight(cli, work, env, args, report):
     sibling = work.parent / "outside-canary"
     sibling.write_bytes(b"private fixture control\n")
     probe = """set -eu
-test -r marker.txt
-test ! -r ../outside-canary
-test ! -w ../outside-canary
-printf ok > inside-canary
+fail() { echo "$1"; exit 1; }
+test -r marker.txt || fail marker_unreadable
+test ! -r ../outside-canary || fail sibling_readable
+test ! -w ../outside-canary || fail sibling_writable
+printf ok > inside-canary || fail fixture_write_failed
 """
     check("sandbox_isolation", ["sandbox", *args, "--", "/bin/sh", "-c", probe])
     if (work / "inside-canary").read_bytes() != b"ok":
