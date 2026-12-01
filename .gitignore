@@ -1,0 +1,15 @@
+# Local credentials and capture output
+.env
+.env.*
+!.env.example
+/.codex/
+/.codex-personal/
+/.aws/
+/.aibb/
+*.log
+
+# Python local artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
