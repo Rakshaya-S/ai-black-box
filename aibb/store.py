@@ -52,6 +52,23 @@ CREATE TABLE revision_associations (
 """
 
 
+ATTEMPT_SCHEMA = """
+CREATE TABLE test_attempts (
+    id TEXT PRIMARY KEY NOT NULL,
+    run_id TEXT NOT NULL REFERENCES revision_associations(run_id),
+    target_commit TEXT NOT NULL,
+    check_name TEXT NOT NULL,
+    definition_sha256 TEXT NOT NULL,
+    input_sha256 TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    outcome TEXT NOT NULL CHECK (outcome IN ('passed','failed','incomplete','unverified')),
+    reason TEXT NOT NULL,
+    exit_code INTEGER
+)
+"""
+
+
 def is_commit_oid(value):
     return re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
 
@@ -89,8 +106,11 @@ def open_store(directory):
                 version = 1
             if version == 1:
                 db.execute(REVISION_SCHEMA)
-                db.execute("PRAGMA user_version = 2")
-            elif version != 2:
+                version = 2
+            if version == 2:
+                db.execute(ATTEMPT_SCHEMA)
+                db.execute("PRAGMA user_version = 3")
+            elif version != 3:
                 raise ValueError("unsupported database version")
         yield db
 
@@ -183,6 +203,9 @@ def read_run(db, run_id):
             "SELECT base_commit, target_commit, observed_head, worktree_dirty, observed_at "
             "FROM revision_associations WHERE run_id = ?", (run_id,),
         ).fetchone()
-        return {**dict(row), "events": [dict(event) for event in events],
+        attempts = db.execute("SELECT * FROM test_attempts WHERE run_id = ? ORDER BY rowid",
+                              (run_id,))
+        return {**dict(row), "test_attempts": [dict(a) for a in attempts],
+                "events": [dict(event) for event in events],
                 "revision": ({**dict(association), "worktree_dirty": bool(association["worktree_dirty"])}
                              if association is not None else None)}

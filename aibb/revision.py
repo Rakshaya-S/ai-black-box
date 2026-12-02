@@ -7,7 +7,7 @@ import subprocess
 from . import store
 
 
-def _git(repo, *args, error):
+def _git(repo, *args, error, timeout=None):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0",
@@ -16,8 +16,10 @@ def _git(repo, *args, error):
     try:
         result = subprocess.run(
             ["git", "-c", "core.fsmonitor=false", "-C", repo, *args],
-            capture_output=True, env=env, check=False,
+            capture_output=True, env=env, check=False, timeout=timeout,
         )
+    except subprocess.TimeoutExpired:
+        raise ValueError(error) from None
     except OSError:
         raise ValueError("could not invoke Git") from None
     if result.returncode or result.stderr:
@@ -26,20 +28,25 @@ def _git(repo, *args, error):
     return result.stdout
 
 
-def _commit(repo, revision):
+def _commit(repo, revision, *, timeout=None):
     oid = _git(repo, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}",
-               error="invalid or ambiguous Git commit revision").strip()
+               error="invalid or ambiguous Git commit revision", timeout=timeout).strip()
     if not store.is_commit_oid(oid.decode("ascii", errors="replace")):
         raise ValueError("invalid Git commit hash")
     return oid.decode("ascii")
 
 
-def associate(db, run_id, repo, base, target):
-    """Record a developer-selected pair and a separate worktree observation."""
+def worktree_root(repo, *, timeout=None):
     repo = Path(repo).resolve()
     if (_git(repo, "rev-parse", "--is-inside-work-tree", "--show-prefix",
-             error="expected a Git worktree root") != b"true\n\n"):
+             error="expected a Git worktree root", timeout=timeout) != b"true\n\n"):
         raise ValueError("expected a Git worktree root")
+    return repo
+
+
+def associate(db, run_id, repo, base, target):
+    """Record a developer-selected pair and a separate worktree observation."""
+    repo = worktree_root(repo)
     head = _commit(repo, "HEAD")
     base_oid = _commit(repo, base)
     target_oid = _commit(repo, target)

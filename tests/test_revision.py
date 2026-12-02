@@ -107,7 +107,7 @@ class RevisionTests(unittest.TestCase):
                        "VALUES ('existing-run', 1, 'thread.started')")
         db.close()
         with store.open_store(self.state) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
             run = "existing-run"
             self.assertIsNone(store.read_run(db, run)["revision"])
             self.assertTrue(revision.associate(db, run, self.repo, self.base, self.target))

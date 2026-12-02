@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import capture, revision, store
+from . import capture, revision, store, verification
 
 
 def main(argv=None):
@@ -32,6 +32,14 @@ def main(argv=None):
     link.add_argument("--repo", type=Path, required=True, help="Git worktree root")
     link.add_argument("--base", required=True)
     link.add_argument("--target", required=True)
+    for name, description in (("run-test", "execute the named independent check"),
+                              ("verify-test", "derive status from recorded evidence")):
+        check = commands.add_parser(name, help=description)
+        check.add_argument("run_id")
+        check.add_argument("--repo", type=Path, required=True)
+        check.add_argument("--check", choices=(verification.CHECK,), required=True)
+        check.add_argument("--input", required=True, help="regular file in the associated commit")
+        check.add_argument("--expected-sha256", required=True)
     show = commands.add_parser("show", help="print the run and its ordered events as JSON")
     show.add_argument("run_id")
 
@@ -53,6 +61,11 @@ def main(argv=None):
             elif args.command == "associate-revision":
                 added = revision.associate(db, args.run_id, args.repo, args.base, args.target)
                 print("added" if added else "duplicate")
+            elif args.command in ("run-test", "verify-test"):
+                result = verification.check(db, args.run_id, args.repo, args.input,
+                                            args.expected_sha256, execute=args.command == "run-test")
+                print(json.dumps(result, sort_keys=True))
+                return 0 if result["status"] == "passed" else 1
             else:
                 print(json.dumps(store.read_run(db, args.run_id), sort_keys=True))
     except ValueError as error:
