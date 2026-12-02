@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import store
+from . import capture, store
 
 
 def main(argv=None):
@@ -25,6 +25,8 @@ def main(argv=None):
     event.add_argument("--item-type", choices=store.ITEMS)
     event.add_argument("--status", choices=store.STATUSES)
     event.add_argument("--exit-code", type=int)
+    ingest = commands.add_parser("ingest-synthetic", help="read synthetic Codex JSONL from stdin")
+    ingest.add_argument("run_id")
     show = commands.add_parser("show", help="print the run and its ordered events as JSON")
     show.add_argument("run_id")
 
@@ -40,6 +42,9 @@ def main(argv=None):
                                            alias=args.alias, item_type=args.item_type,
                                            status=args.status, exit_code=args.exit_code)
                 print("added" if added else "duplicate")
+            elif args.command == "ingest-synthetic":
+                outcome = capture.ingest_synthetic(db, args.run_id, sys.stdin.buffer)
+                print(outcome)
             else:
                 print(json.dumps(store.read_run(db, args.run_id), sort_keys=True))
     except ValueError as error:
