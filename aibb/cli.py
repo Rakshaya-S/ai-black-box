@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import capture, store
+from . import capture, revision, store
 
 
 def main(argv=None):
@@ -27,6 +27,11 @@ def main(argv=None):
     event.add_argument("--exit-code", type=int)
     ingest = commands.add_parser("ingest-synthetic", help="read synthetic Codex JSONL from stdin")
     ingest.add_argument("run_id")
+    link = commands.add_parser("associate-revision", help="link a run to two Git commits")
+    link.add_argument("run_id")
+    link.add_argument("--repo", type=Path, required=True, help="Git worktree root")
+    link.add_argument("--base", required=True)
+    link.add_argument("--target", required=True)
     show = commands.add_parser("show", help="print the run and its ordered events as JSON")
     show.add_argument("run_id")
 
@@ -45,6 +50,9 @@ def main(argv=None):
             elif args.command == "ingest-synthetic":
                 outcome = capture.ingest_synthetic(db, args.run_id, sys.stdin.buffer)
                 print(outcome)
+            elif args.command == "associate-revision":
+                added = revision.associate(db, args.run_id, args.repo, args.base, args.target)
+                print("added" if added else "duplicate")
             else:
                 print(json.dumps(store.read_run(db, args.run_id), sort_keys=True))
     except ValueError as error:

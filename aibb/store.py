@@ -1,6 +1,7 @@
 """SQLite storage for normalized single-turn evidence. Inputs contain no raw JSONL."""
 
 import os
+import re
 import sqlite3
 import stat
 from contextlib import closing, contextmanager
@@ -39,6 +40,22 @@ CREATE TABLE events (
 """
 
 
+REVISION_SCHEMA = """
+CREATE TABLE revision_associations (
+    run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id),
+    base_commit TEXT NOT NULL,
+    target_commit TEXT NOT NULL,
+    observed_head TEXT NOT NULL,
+    worktree_dirty INTEGER NOT NULL CHECK (worktree_dirty IN (0, 1)),
+    observed_at TEXT NOT NULL
+)
+"""
+
+
+def is_commit_oid(value):
+    return re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
+
+
 @contextmanager
 def open_store(directory):
     """Open recorder-owned state in a private directory and initialize it once."""
@@ -69,8 +86,11 @@ def open_store(directory):
                     raise ValueError("unrecognized database")
                 db.execute(RUN_SCHEMA)
                 db.execute(EVENT_SCHEMA)
-                db.execute("PRAGMA user_version = 1")
-            elif version != 1:
+                version = 1
+            if version == 1:
+                db.execute(REVISION_SCHEMA)
+                db.execute("PRAGMA user_version = 2")
+            elif version != 2:
                 raise ValueError("unsupported database version")
         yield db
 
@@ -129,6 +149,28 @@ def append_event(db, run_id, ordinal, kind, *, alias=None, item_type=None,
     return True
 
 
+def associate_revision(db, run_id, base, target, head, dirty):
+    if not all(is_commit_oid(oid) for oid in (base, target, head)) or type(dirty) is not bool:
+        raise ValueError("invalid normalized revision association")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone() is None:
+            raise ValueError("unknown run")
+        existing = db.execute(
+            "SELECT base_commit, target_commit FROM revision_associations WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()
+        if existing is not None:
+            if tuple(existing) != (base, target):
+                raise ValueError("conflicting revision association for this run")
+            return False
+        db.execute(
+            "INSERT INTO revision_associations VALUES (?, ?, ?, ?, ?, ?)",
+            (run_id, base, target, head, dirty, datetime.now(timezone.utc).isoformat()),
+        )
+    return True
+
+
 def read_run(db, run_id):
     with db:
         db.execute("BEGIN")
@@ -137,4 +179,10 @@ def read_run(db, run_id):
             raise ValueError("unknown run")
         events = db.execute("SELECT ordinal, kind, alias, item_type, status, exit_code "
                             "FROM events WHERE run_id = ? ORDER BY ordinal", (run_id,))
-        return {**dict(row), "events": [dict(event) for event in events]}
+        association = db.execute(
+            "SELECT base_commit, target_commit, observed_head, worktree_dirty, observed_at "
+            "FROM revision_associations WHERE run_id = ?", (run_id,),
+        ).fetchone()
+        return {**dict(row), "events": [dict(event) for event in events],
+                "revision": ({**dict(association), "worktree_dirty": bool(association["worktree_dirty"])}
+                             if association is not None else None)}

@@ -17,8 +17,8 @@
 |---|---|
 | Understand | The developer accepted the findings, including the live capture blocker. Earlier records preserve their status at the time of writing. |
 | Plan | Completed December 2. [Developer decision and assessment settings](plan/architecture.md) · [Approved MVP plan](../docs/plan/mvp.md). |
-| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
-| Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). [Developer manual checks and 13 automated tests passed on synthetic JSONL](build/jsonl.md). Release-level testing is pending. |
+| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). [Explicit Git revision integration](build/revision.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
+| Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). [Developer manual checks and 13 automated tests passed on synthetic JSONL](build/jsonl.md). [Developer manual checks and 17 automated tests passed with revision integration](build/revision.md). Release-level testing is pending. |
 | Review | Future product review. Existing human research decisions are recorded in the Understand entries. |
 | Document | Future product/user documentation. Research reports and repository guidance are available now. |
 | Ship | Pending release artifact and revision. |
@@ -43,6 +43,7 @@ e3c56f8a9d9246903703df8c05381beb41199d836ffec33b2c66ddac21cf2d03  docs/plan/mvp.
 7365af80c73e21872229d476968ac19a6fe82d3cdbe309e311f6ab5376ef1e01  evidence/plan/architecture.md
 71286b065fd70ab9b16c2b9de015479bc894cf6de4157a0a07994203a30b7b51  evidence/build/foundation.md
 f2db0ab9d7b9ad0fc3465cb26a16a5406107e11a24d41cbe26e420e85ed8a7b3  evidence/build/jsonl.md
+4cf54ef2a8ded5d476cbc8c2560ce10fd0f5fe4cfd577aa7e5cca38ed580c511  evidence/build/revision.md
 ```
 
 ## Experiment A host preflight follow-up · December 1, 2026
