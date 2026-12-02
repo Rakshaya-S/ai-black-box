@@ -14,4 +14,4 @@ AI Black Box is a local-first recorder for a solo developer reviewing a Codex-as
 
 ## Current handoff
 
-The developer accepted the Understand-stage findings, including the live capture blocker. Plan has not started. Day 2 Experiment B passed within its fixture scope. Experiment A remains blocked. Live structured capture is an essential, high-priority Build task; defer startup diagnosis until authorized. The historical recovery harness can start a real model in live mode.
+The developer accepted the Understand-stage findings and approved the [MVP plan](docs/plan/mvp.md) on December 2, 2026. Build has started with a synthetic storage foundation. Day 2 Experiment B passed within its fixture scope. Experiment A remains blocked. Safe live structured capture is the highest-priority unresolved Build task and a mandatory release gate. Defer startup diagnosis until authorized. The historical recovery harness can start a real model in live mode.

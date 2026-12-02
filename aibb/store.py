@@ -1,0 +1,140 @@
+"""SQLite storage for normalized single-turn evidence. Inputs contain no raw JSONL."""
+
+import os
+import sqlite3
+import stat
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+STAGES = ("understand", "plan", "build", "test", "review", "document", "ship", "automate")
+KINDS = ("thread.started", "turn.started", "item.started", "item.updated",
+         "item.completed", "turn.completed", "turn.failed", "error", "other")
+ITEMS = ("command_execution", "file_change", "other")
+STATUSES = ("in_progress", "completed", "failed", "declined")
+TERMINAL = {"turn.completed": "completed", "turn.failed": "failed"}
+
+# The foundation accepts synthetic runs only. Extend provenance at the live adapter.
+RUN_SCHEMA = """
+CREATE TABLE runs (
+    id TEXT PRIMARY KEY NOT NULL,
+    started_at TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source = 'synthetic'),
+    stage TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('incomplete', 'completed', 'failed'))
+)
+"""
+EVENT_SCHEMA = """
+CREATE TABLE events (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 1),
+    kind TEXT NOT NULL,
+    alias INTEGER,
+    item_type TEXT,
+    status TEXT,
+    exit_code INTEGER,
+    PRIMARY KEY (run_id, ordinal)
+)
+"""
+
+
+@contextmanager
+def open_store(directory):
+    """Open recorder-owned state in a private directory and initialize it once."""
+    directory = Path(directory)
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("state directory must be owner-only")
+    path = directory / "evidence.sqlite3"
+    # Create the file privately before SQLite opens it.
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.getuid() or info.st_mode & 0o077):
+            raise ValueError("unsafe state file")
+    finally:
+        os.close(fd)
+
+    with closing(sqlite3.connect(path)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                if db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                    raise ValueError("unrecognized database")
+                db.execute(RUN_SCHEMA)
+                db.execute(EVENT_SCHEMA)
+                db.execute("PRAGMA user_version = 1")
+            elif version != 1:
+                raise ValueError("unsupported database version")
+        yield db
+
+
+def start_run(db, stage):
+    if stage not in STAGES:
+        raise ValueError("unknown stage")
+    run_id = str(uuid4())
+    with db:
+        db.execute("INSERT INTO runs (id, started_at, source, stage, state) "
+                   "VALUES (?, ?, 'synthetic', ?, 'incomplete')",
+                   (run_id, datetime.now(timezone.utc).isoformat(), stage))
+    return run_id
+
+
+def append_event(db, run_id, ordinal, kind, *, alias=None, item_type=None,
+                 status=None, exit_code=None):
+    """Insert one normalized event. Return False for an identical replay."""
+    if type(ordinal) is not int or not 1 <= ordinal < 2**63 or kind not in KINDS:
+        raise ValueError("invalid ordinal or event kind")
+    if alias is not None and (type(alias) is not int or not 1 <= alias < 2**63):
+        raise ValueError("alias must be a positive local integer")
+    if alias is not None and kind != "thread.started" and not kind.startswith("item."):
+        raise ValueError("alias requires a thread or item event")
+    if item_type is not None and (item_type not in ITEMS or not kind.startswith("item.")):
+        raise ValueError("invalid item type")
+    if status is not None and (status not in STATUSES or not kind.startswith("item.")):
+        raise ValueError("invalid item status")
+    if exit_code is not None and (type(exit_code) is not int or item_type != "command_execution"
+                                  or not -(2**31) <= exit_code < 2**31):
+        raise ValueError("invalid command exit code")
+
+    values = (kind, alias, item_type, status, exit_code)
+    with db:
+        # Serialize duplicate checks, ordinal assignment checks and terminal updates.
+        db.execute("BEGIN IMMEDIATE")
+        run = db.execute("SELECT state FROM runs WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            raise ValueError("unknown run")
+        existing = db.execute("SELECT kind, alias, item_type, status, exit_code FROM events "
+                              "WHERE run_id = ? AND ordinal = ?", (run_id, ordinal)).fetchone()
+        if existing is not None:
+            if tuple(existing) != values:
+                raise ValueError("conflicting event at this ordinal")
+            return False
+        if run["state"] != "incomplete":
+            raise ValueError("run already has a terminal event")
+        expected = db.execute("SELECT COALESCE(MAX(ordinal), 0) + 1 FROM events "
+                              "WHERE run_id = ?", (run_id,)).fetchone()[0]
+        if ordinal != expected:
+            raise ValueError("expected next consecutive ordinal")
+        db.execute("INSERT INTO events (run_id, ordinal, kind, alias, item_type, status, exit_code) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?)", (run_id, ordinal, *values))
+        if kind in TERMINAL:
+            db.execute("UPDATE runs SET state = ? WHERE id = ?", (TERMINAL[kind], run_id))
+    return True
+
+
+def read_run(db, run_id):
+    with db:
+        db.execute("BEGIN")
+        row = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        if row is None:
+            raise ValueError("unknown run")
+        events = db.execute("SELECT ordinal, kind, alias, item_type, status, exit_code "
+                            "FROM events WHERE run_id = ? ORDER BY ordinal", (run_id,))
+        return {**dict(row), "events": [dict(event) for event in events]}

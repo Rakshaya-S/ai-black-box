@@ -1,8 +1,22 @@
 # AI Black Box
 
-AI Black Box is a planned local-first tool for tracing a Codex-assisted change from request to release. The MVP will connect opt-in Codex execution evidence, Git revisions, test results, and human review in an offline Evidence Pack.
+AI Black Box is a local-first recorder in development for tracing a Codex-assisted change from request to release. The MVP will connect opt-in Codex execution evidence, Git revisions, test results, and human review in an offline Evidence Pack.
 
-The developer accepted the Understand-stage findings. Revision-specific testing worked in a disposable Git fixture. Live Codex event capture remains blocked and is a Build-stage release gate.
+Plan is complete. The initial Build CLI stores **synthetic** runs in an owner-only SQLite state directory. Safe live capture remains the highest-priority unresolved Build task and a mandatory release gate.
+
+From the project root with Python 3.10 on Linux, run:
+
+```sh
+python3 -m aibb init
+run_id=$(python3 -m aibb start --stage build)
+python3 -m aibb event "$run_id" 1 thread.started --alias 1
+python3 -m aibb event "$run_id" 2 turn.completed
+python3 -m aibb show "$run_id"
+python3 -m unittest discover -v
+```
+
+The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` before the subcommand to choose a private directory. Event ordinals start at 1. Reuse the same run ID and ordinals for replay. Each new `start` creates a distinct synthetic attempt. A stream stays incomplete until a terminal turn arrives. The stored state describes the stream. The process exit and independent checks belong to the future capture adapter.
 
 - [Evidence Pack index](evidence/README.md)
+- [Approved architecture and implementation sequence](docs/plan/mvp.md)
 - [MVP scope and acceptance criteria](docs/research/day-03-validation-report.md)

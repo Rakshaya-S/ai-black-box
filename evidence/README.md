@@ -1,6 +1,6 @@
 # AI Black Box · Codex Evidence Pack index
 
-**Understand-stage review copy · manually assembled.** Day 1, Day 2 and Day 3 each have the actual execution date **December 1, 2026** (Asia/Kolkata). The numbers indicate planned work units. The automated recorder does not yet exist.
+**Manually assembled review copy.** Understand work units Day 1, Day 2 and Day 3 each have the actual execution date **December 1, 2026** (Asia/Kolkata). Plan approval and initial Build evidence are dated **December 2, 2026**.
 
 | Work unit | Report | Evidence and outcome |
 |---|---|---|
@@ -16,9 +16,9 @@
 | Stage | Current evidence |
 |---|---|
 | Understand | The developer accepted the findings, including the live capture blocker. Earlier records preserve their status at the time of writing. |
-| Plan | Pending approval to transition. The developer accepted the read-only capture architecture assessment. |
-| Build | Pending. Genuine, safely isolated live event capture is a mandatory release gate. |
-| Test | Future application tests. The Understand feasibility probes establish fixture results only. |
+| Plan | Completed December 2. [Developer decision and assessment settings](plan/architecture.md) · [Approved MVP plan](../docs/plan/mvp.md). |
+| Build | [Initial CLI and SQLite foundation](build/foundation.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
+| Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). Release-level testing is pending. |
 | Review | Future product review. Existing human research decisions are recorded in the Understand entries. |
 | Document | Future product/user documentation. Research reports and repository guidance are available now. |
 | Ship | Pending release artifact and revision. |
@@ -38,7 +38,10 @@ bcdb77ca5e2d89a5d18e949013e1feabcce22bcd5a12fd5812b46ded5c518d4b  evidence/under
 038a439129fb4db6c9e0adecd2e6d887b461db6fdf7f7efd2db711b8defd9c3c  evidence/understand/day-03.md
 5d040858e203caaa14ffebd468f37e938fc633815d888a896a01f9c8f19e60ee  evidence/understand/capture-alternatives.md
 8e1a5e13e57d4bb71f73d9c45d8fbd0ceb43f998784ab1e624766f8ef1c7da78  experiments/day02_codex_capture.py
-d3f0d3b013d1e7e3e4417a0502f2148c37596b41416ff6bff7449e4ed2f281fb  AGENTS.md
+d81276db90159fa1eed3708693ea3fa3e06d909bbe9a84eb64a15f588d44642c  AGENTS.md
+e3c56f8a9d9246903703df8c05381beb41199d836ffec33b2c66ddac21cf2d03  docs/plan/mvp.md
+7365af80c73e21872229d476968ac19a6fe82d3cdbe309e311f6ab5376ef1e01  evidence/plan/architecture.md
+71286b065fd70ab9b16c2b9de015479bc894cf6de4157a0a07994203a30b7b51  evidence/build/foundation.md
 ```
 
 ## Experiment A host preflight follow-up · December 1, 2026

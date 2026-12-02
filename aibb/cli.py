@@ -1,0 +1,51 @@
+"""Command-line interface for the synthetic recorder foundation."""
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from . import store
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="aibb", description=__doc__)
+    parser.add_argument("--state-dir", type=Path, default=Path(".aibb"),
+                        help="private state directory (default: .aibb)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="initialize or reopen the local database")
+    start = commands.add_parser("start", help="create a synthetic run and print its ID")
+    start.add_argument("--stage", choices=store.STAGES, required=True)
+    event = commands.add_parser("event", help="append a normalized synthetic event")
+    event.add_argument("run_id")
+    event.add_argument("ordinal", type=int)
+    event.add_argument("kind", choices=store.KINDS)
+    event.add_argument("--alias", type=int)
+    event.add_argument("--item-type", choices=store.ITEMS)
+    event.add_argument("--status", choices=store.STATUSES)
+    event.add_argument("--exit-code", type=int)
+    show = commands.add_parser("show", help="print the run and its ordered events as JSON")
+    show.add_argument("run_id")
+
+    args = parser.parse_args(argv)
+    try:
+        with store.open_store(args.state_dir) as db:
+            if args.command == "init":
+                print("ready")
+            elif args.command == "start":
+                print(store.start_run(db, args.stage))
+            elif args.command == "event":
+                added = store.append_event(db, args.run_id, args.ordinal, args.kind,
+                                           alias=args.alias, item_type=args.item_type,
+                                           status=args.status, exit_code=args.exit_code)
+                print("added" if added else "duplicate")
+            else:
+                print(json.dumps(store.read_run(db, args.run_id), sort_keys=True))
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except (OSError, sqlite3.Error):
+        print("could not access recorder storage", file=sys.stderr)
+        return 1
+    return 0
