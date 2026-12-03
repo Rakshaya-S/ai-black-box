@@ -1,4 +1,4 @@
-"""Ubuntu, Codex 0.172.0. --check never starts a model; --run-once permits one exec."""
+"""Ubuntu. --check never starts a model; --run-once permits one exec on the baseline."""
 import argparse
 from collections import Counter
 import json
@@ -16,6 +16,7 @@ import time
 
 MODEL = "gpt-6.2-sol"
 EFFORT = "low"
+BASELINE_VERSION = "0.172.0"
 PROMPT = """Work only with marker.txt. Use apply_patch once to change its only line
 from before to after. Execute false once as a separate intentional failing shell
 command. Then execute grep -qx after marker.txt once as a separate shell command.
@@ -71,7 +72,7 @@ def options(work):
     return [arg for value in values for arg in ("-c", value)]
 
 
-def preflight(cli, work, env, args, report):
+def preflight(cli, work, env, args, report, expected_version=BASELINE_VERSION):
     def check(stage, argv):
         report["stage"] = stage
         p = subprocess.run([cli, *argv], cwd=work, env=env, stdin=subprocess.DEVNULL,
@@ -92,7 +93,7 @@ def preflight(cli, work, env, args, report):
             raise Blocked("preflight_failed")
         return p.stdout
 
-    if check("version", ["--version"]).strip() != b"codex-cli 0.172.0":
+    if check("version", ["--version"]).strip() != f"codex-cli {expected_version}".encode():
         raise Blocked("version_mismatch")
     catalog = json.loads(check("bundled_catalog", ["debug", "models", "--bundled"]))
     models = catalog["models"] if isinstance(catalog, dict) else catalog
@@ -256,7 +257,9 @@ def verify(work, rows, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--check", nargs="?", const=BASELINE_VERSION, metavar="VERSION",
+                      choices=(BASELINE_VERSION, "0.173.0"),
+                      help="check isolation without a model (default: 0.172.0)")
     mode.add_argument("--run-once", action="store_true")
     opt = parser.parse_args()
     report = dict(status="BLOCKED", stage="environment", requested_model=MODEL,
@@ -285,7 +288,7 @@ def main():
             work.mkdir(mode=0o700)
             (work / "marker.txt").write_bytes(b"before\n")
             args = options(work)
-            preflight(cli, work, env, args, report)
+            preflight(cli, work, env, args, report, opt.check or BASELINE_VERSION)
             if opt.run_once:
                 rows = live(cli, work, env, args, report)
                 passed = verify(work, rows, report)

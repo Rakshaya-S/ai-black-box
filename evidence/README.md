@@ -17,7 +17,7 @@
 |---|---|
 | Understand | The developer accepted the findings, including the live capture blocker. Earlier records preserve their status at the time of writing. |
 | Plan | Completed December 2. [Developer decision and assessment settings](plan/architecture.md) · [Approved MVP plan](../docs/plan/mvp.md). |
-| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). [Explicit Git revision integration](build/revision.md). [Independent committed-input verification](build/verification.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
+| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). [Explicit Git revision integration](build/revision.md). [Independent committed-input verification](build/verification.md). [December 3 personal preflight](build/capture-preflight.md) reproduced the host helper failure on CLI 0.173.0. Genuine, safely isolated live capture remains the highest-priority open release gate. |
 | Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). [Developer manual checks and 13 automated tests passed on synthetic JSONL](build/jsonl.md). [Developer manual checks and 17 automated tests passed with revision integration](build/revision.md). [Developer manual checks and 26 passing recorder regression tests for committed file integrity](build/verification.md). Release-level testing is pending. |
 | Review | Future product review. Existing human research decisions are recorded in the Understand entries. |
 | Document | Future product/user documentation. Research reports and repository guidance are available now. |
@@ -37,7 +37,7 @@ a17bfbe3a400c035015989b4bb8d55cf7935a5f4b17f38bc66299a23264ebec1  docs/research/
 bcdb77ca5e2d89a5d18e949013e1feabcce22bcd5a12fd5812b46ded5c518d4b  evidence/understand/day-02.md
 038a439129fb4db6c9e0adecd2e6d887b461db6fdf7f7efd2db711b8defd9c3c  evidence/understand/day-03.md
 5d040858e203caaa14ffebd468f37e938fc633815d888a896a01f9c8f19e60ee  evidence/understand/capture-alternatives.md
-8e1a5e13e57d4bb71f73d9c45d8fbd0ceb43f998784ab1e624766f8ef1c7da78  experiments/day02_codex_capture.py
+ae9013c123fdd1f11f4a7e63af70ce5afc5af53e9da82cfe95d68c8044bd2c0c  experiments/day02_codex_capture.py
 d81276db90159fa1eed3708693ea3fa3e06d909bbe9a84eb64a15f588d44642c  AGENTS.md
 e3c56f8a9d9246903703df8c05381beb41199d836ffec33b2c66ddac21cf2d03  docs/plan/mvp.md
 7365af80c73e21872229d476968ac19a6fe82d3cdbe309e311f6ab5376ef1e01  evidence/plan/architecture.md
@@ -45,6 +45,7 @@ e3c56f8a9d9246903703df8c05381beb41199d836ffec33b2c66ddac21cf2d03  docs/plan/mvp.
 f2db0ab9d7b9ad0fc3465cb26a16a5406107e11a24d41cbe26e420e85ed8a7b3  evidence/build/jsonl.md
 4cf54ef2a8ded5d476cbc8c2560ce10fd0f5fe4cfd577aa7e5cca38ed580c511  evidence/build/revision.md
 d4647c81915e8a7bec645b64d71cd088b2d01a5b92118a16f7545477b4b884fa  evidence/build/verification.md
+497ba31c8486ccc985b450f730837474a626c3a56a5411b653c28fe86f6a39cd  evidence/build/capture-preflight.md
 ```
 
 ## Experiment A host preflight follow-up · December 1, 2026
@@ -53,4 +54,4 @@ The developer reported exit 1 at `sandbox_isolation`, empty diagnostics, zero mo
 
 Five synthetic no-model checks passed for marker unreadability, sibling readability, fixture write failure, probe success and suppression of unrecognized output. Host isolation assertions and live event capture remain unverified. The developer accepted the findings and stopped further investigation for the day.
 
-The original review-copy harness SHA-256 was `aa1b6c487c42097a63c419af69e32d418169f9314477f264831493c5950097e5`. The current fingerprint above identifies the tested working-tree harness.
+The original review-copy harness SHA-256 was `aa1b6c487c42097a63c419af69e32d418169f9314477f264831493c5950097e5`. The December 1 instrumented harness SHA-256 was `8e1a5e13e57d4bb71f73d9c45d8fbd0ceb43f998784ab1e624766f8ef1c7da78`.
