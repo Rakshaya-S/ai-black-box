@@ -170,6 +170,8 @@ class VerificationTests(unittest.TestCase):
     def test_version_two_migration_and_cli(self):
         # Reconstruct the preceding schema with its existing association.
         with sqlite3.connect(self.state / "evidence.sqlite3") as db:
+            for table in ("review_attempts", "review_runs", "reviews"):
+                db.execute(f"DROP TABLE {table}")
             db.execute("DROP TABLE test_attempts")
             db.execute("PRAGMA user_version = 2")
         for command, status, code in [("verify-test", "missing", 1), ("run-test", "passed", 0),

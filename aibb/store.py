@@ -69,6 +69,35 @@ CREATE TABLE test_attempts (
 """
 
 
+REVIEW_SCHEMA = (
+    """
+    CREATE TABLE reviews (
+        id TEXT PRIMARY KEY NOT NULL,
+        base_commit TEXT NOT NULL,
+        target_commit TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK (decision IN ('approved','changes_requested','rejected')),
+        reason TEXT NOT NULL,
+        recorded_at TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source = 'developer_confirmed')
+    )
+    """,
+    """
+    CREATE TABLE review_runs (
+        review_id TEXT NOT NULL REFERENCES reviews(id),
+        run_id TEXT NOT NULL REFERENCES revision_associations(run_id),
+        PRIMARY KEY (review_id, run_id)
+    )
+    """,
+    """
+    CREATE TABLE review_attempts (
+        review_id TEXT NOT NULL REFERENCES reviews(id),
+        attempt_id TEXT NOT NULL REFERENCES test_attempts(id),
+        PRIMARY KEY (review_id, attempt_id)
+    )
+    """,
+)
+
+
 def is_commit_oid(value):
     return re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
 
@@ -109,8 +138,12 @@ def open_store(directory):
                 version = 2
             if version == 2:
                 db.execute(ATTEMPT_SCHEMA)
-                db.execute("PRAGMA user_version = 3")
-            elif version != 3:
+                version = 3
+            if version == 3:
+                for statement in REVIEW_SCHEMA:
+                    db.execute(statement)
+                db.execute("PRAGMA user_version = 4")
+            elif version != 4:
                 raise ValueError("unsupported database version")
         yield db
 

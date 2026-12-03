@@ -44,6 +44,13 @@ def worktree_root(repo, *, timeout=None):
     return repo
 
 
+def resolve_pair(repo, base, target):
+    repo = worktree_root(repo, timeout=15)
+    # Resolve a repeated selector only once, including HEAD.
+    base_oid = _commit(repo, base, timeout=15)
+    return base_oid, base_oid if target == base else _commit(repo, target, timeout=15)
+
+
 def associate(db, run_id, repo, base, target):
     """Record a developer-selected pair and a separate worktree observation."""
     repo = worktree_root(repo)

@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import capture, revision, store, verification
+from . import capture, review, revision, store, verification
 
 
 def main(argv=None):
@@ -40,6 +40,18 @@ def main(argv=None):
         check.add_argument("--check", choices=(verification.CHECK,), required=True)
         check.add_argument("--input", required=True, help="regular file in the associated commit")
         check.add_argument("--expected-sha256", required=True)
+    for name, description in (("record-review", "record a developer-confirmed review"),
+                              ("review-status", "show review evidence for a Git change")):
+        command = commands.add_parser(name, help=description)
+        command.add_argument("--repo", type=Path, required=True)
+        command.add_argument("--base", required=True)
+        command.add_argument("--target", required=True)
+        if name == "record-review":
+            command.add_argument("--decision", choices=review.DECISIONS, required=True)
+            command.add_argument("--run", action="append", required=True)
+            command.add_argument("--attempt", action="append", default=[])
+            command.add_argument("--reason-stdin", action="store_true", required=True,
+                                 help="store a disclosure-reviewed reason supplied on stdin")
     show = commands.add_parser("show", help="print the run and its ordered events as JSON")
     show.add_argument("run_id")
 
@@ -66,6 +78,20 @@ def main(argv=None):
                                             args.expected_sha256, execute=args.command == "run-test")
                 print(json.dumps(result, sort_keys=True))
                 return 0 if result["status"] == "passed" else 1
+            elif args.command in ("record-review", "review-status"):
+                base, target = revision.resolve_pair(args.repo, args.base, args.target)
+                if args.command == "record-review":
+                    raw_reason = sys.stdin.buffer.read(review.MAX_REASON_BYTES + 1)
+                    if len(raw_reason) > review.MAX_REASON_BYTES:
+                        raise ValueError("review reason exceeds 2048 UTF-8 bytes")
+                    try:
+                        reason = raw_reason.decode("utf-8")
+                    except UnicodeDecodeError:
+                        raise ValueError("review reason must be UTF-8") from None
+                    print(review.record(db, base, target, args.decision, reason,
+                                        args.run, args.attempt))
+                else:
+                    print(json.dumps(review.status(db, base, target), sort_keys=True))
             else:
                 print(json.dumps(store.read_run(db, args.run_id), sort_keys=True))
     except ValueError as error:
