@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import capture, review, revision, store, verification
+from . import behavior, capture, review, revision, store, verification
 
 
 def main(argv=None):
@@ -37,9 +37,10 @@ def main(argv=None):
         check = commands.add_parser(name, help=description)
         check.add_argument("run_id")
         check.add_argument("--repo", type=Path, required=True)
-        check.add_argument("--check", choices=(verification.CHECK,), required=True)
-        check.add_argument("--input", required=True, help="regular file in the associated commit")
-        check.add_argument("--expected-sha256", required=True)
+        check.add_argument("--check", choices=(verification.CHECK, behavior.CHECK), required=True,
+                           help="blob-sha256 for file integrity or synthetic-clamp for behavior")
+        check.add_argument("--input", help="committed input path for blob-sha256")
+        check.add_argument("--expected-sha256", help="expected digest for blob-sha256")
     for name, description in (("record-review", "record a developer-confirmed review"),
                               ("review-status", "show review evidence for a Git change")):
         command = commands.add_parser(name, help=description)
@@ -75,7 +76,8 @@ def main(argv=None):
                 print("added" if added else "duplicate")
             elif args.command in ("run-test", "verify-test"):
                 result = verification.check(db, args.run_id, args.repo, args.input,
-                                            args.expected_sha256, execute=args.command == "run-test")
+                                            args.expected_sha256, execute=args.command == "run-test",
+                                            check_name=args.check)
                 print(json.dumps(result, sort_keys=True))
                 return 0 if result["status"] == "passed" else 1
             elif args.command in ("record-review", "review-status"):

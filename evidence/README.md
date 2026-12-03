@@ -17,8 +17,8 @@
 |---|---|
 | Understand | The developer accepted the findings, including the live capture blocker. Earlier records preserve their status at the time of writing. |
 | Plan | Completed December 2. [Developer decision and assessment settings](plan/architecture.md) · [Approved MVP plan](../docs/plan/mvp.md). |
-| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). [Explicit Git revision integration](build/revision.md). [Independent committed-input verification](build/verification.md). [December 3 personal preflight](build/capture-preflight.md) reproduced the host helper failure on CLI 0.173.0. [Developer-confirmed review records](build/review.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
-| Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). [Developer manual checks and 13 automated tests passed on synthetic JSONL](build/jsonl.md). [Developer manual checks and 17 automated tests passed with revision integration](build/revision.md). [Developer manual checks and 26 passing recorder regression tests for committed file integrity](build/verification.md). [29 tests passed after review integration](build/review.md#observed-build-verification). Release-level testing is pending. |
+| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). [Explicit Git revision integration](build/revision.md). [Independent committed-input verification](build/verification.md). [December 3 personal preflight](build/capture-preflight.md) reproduced the host helper failure on CLI 0.173.0. [Developer-confirmed review records](build/review.md). [Independent synthetic software testing](build/behavior.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
+| Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). [Developer manual checks and 13 automated tests passed on synthetic JSONL](build/jsonl.md). [Developer manual checks and 17 automated tests passed with revision integration](build/revision.md). [Developer manual checks and 26 passing recorder regression tests for committed file integrity](build/verification.md). [29 tests passed after review integration](build/review.md#observed-build-verification). [34 recorder regression tests passed after behavioral verification integration](build/behavior.md#observed-build-results). Release-level testing is pending. |
 | Review | Review recording validated on synthetic fixtures. Product review is pending. |
 | Document | Future product/user documentation. Research reports and repository guidance are available now. |
 | Ship | Pending release artifact and revision. |
@@ -44,9 +44,10 @@ e3c56f8a9d9246903703df8c05381beb41199d836ffec33b2c66ddac21cf2d03  docs/plan/mvp.
 71286b065fd70ab9b16c2b9de015479bc894cf6de4157a0a07994203a30b7b51  evidence/build/foundation.md
 f2db0ab9d7b9ad0fc3465cb26a16a5406107e11a24d41cbe26e420e85ed8a7b3  evidence/build/jsonl.md
 4cf54ef2a8ded5d476cbc8c2560ce10fd0f5fe4cfd577aa7e5cca38ed580c511  evidence/build/revision.md
-d4647c81915e8a7bec645b64d71cd088b2d01a5b92118a16f7545477b4b884fa  evidence/build/verification.md
+1f4259f2c78f3d2966ea2d78c17701d9da1e9123df02c074a5c5d2f5fec9de5d  evidence/build/verification.md
 497ba31c8486ccc985b450f730837474a626c3a56a5411b653c28fe86f6a39cd  evidence/build/capture-preflight.md
-94daea1096959e4cc8c7d782922e312854d71ed94f9d032c107611c0dcded80b  evidence/build/review.md
+a7a0c875384ab212b7cd7adab4948afe25b20796ec932d6b9e5456e2c78cac10  evidence/build/review.md
+b36892828e1fef5187c2fb2c0f24c5cd1b7275c3fcf0905261a521d383cc5f7e  evidence/build/behavior.md
 ```
 
 ## Experiment A host preflight follow-up · December 1, 2026

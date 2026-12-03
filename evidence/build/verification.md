@@ -37,7 +37,7 @@ c77d313fd28fe2ad0b085c4d3b45f3bbe4d1853508f8e60ea41d5c112102a2bf  tests/test_rev
 
 **Developer-reported automated results.** All 26 recorder regression tests passed in 5.497 seconds. Independent file fingerprints for that execution were unavailable.
 
-**Developer-executed manual checks.** Both `run-test` and `verify-test` worked with the documented disposable Git fixture. The observed sequence was missing → passed → passed → stale → failed → passed. Dirty working-tree changes had no effect on the committed input. A newer revision could not reuse an older pass. Its digest mismatch produced a failed attempt while the original pass remained available. The developer confirmed distinct attempt IDs, full commit IDs, definition and input fingerprints, timestamps and outcomes. The fixture used the documented automatic cleanup trap.
+**Developer-executed manual checks.** Both `run-test` and `verify-test` worked with the documented disposable Git fixture. The observed sequence was missing → passed → passed → stale → failed → passed. Dirty working-tree changes had no effect on the committed input. A newer revision could not reuse an older pass. Its digest mismatch produced a failed attempt while the original pass remained available. The developer confirmed distinct attempt IDs, full commit IDs, definition and input fingerprints, timestamps and outcomes. This is developer-reported manual evidence. Raw fixture output and an independent execution fingerprint are unavailable. The fixture used the documented automatic cleanup trap.
 
 ## Manual verification
 
@@ -74,4 +74,4 @@ Run this Bash block from the project root. It creates a disposable repository an
 )
 ```
 
-**Release scope.** A digest match establishes committed file integrity within the named check scope. Application software-test outcomes require separate execution evidence. Controlled software test execution, human review, the dashboard and Evidence Pack export remain pending. Dashboard and export should identify file integrity checks, target application software tests, and recorder regression tests with distinct labels and scopes. Safe live Codex capture remains an unresolved mandatory release gate.
+**Release scope.** A digest match establishes committed file integrity within the named check scope. Application software-test outcomes require separate execution evidence. Subsequent Build records document [controlled synthetic behavioral testing](behavior.md) and [human review](review.md). The dashboard and Evidence Pack export remain pending. Dashboard and export should identify file integrity checks, target application software tests, and recorder regression tests with distinct labels and scopes. Safe live Codex capture remains an unresolved mandatory release gate.
