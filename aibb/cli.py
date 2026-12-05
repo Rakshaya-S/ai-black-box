@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import behavior, capture, change, review, revision, store, verification
+from . import behavior, capture, change, dashboard, review, revision, store, verification
 
 
 def main(argv=None):
@@ -41,6 +41,11 @@ def main(argv=None):
     report.add_argument("--repo", type=Path, help="Git worktree root for the committed diff")
     report.add_argument("--include-diff", action="store_true",
                         help="approve displaying sensitive paths and patch in this local preview")
+    page = commands.add_parser("dashboard", help="generate a private offline HTML dashboard")
+    page.add_argument("--output", type=Path, help="new HTML file (default: STATE_DIR/dashboard.html)")
+    page.add_argument("--repo", type=Path, help="Git worktree root for applicability and diffs")
+    page.add_argument("--include-sensitive", action="store_true",
+                      help="approve including request excerpts, committed patches and review reasons")
     for name, description in (("run-test", "execute the named independent check"),
                               ("verify-test", "derive status from recorded evidence")):
         check = commands.add_parser(name, help=description)
@@ -68,6 +73,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "change-report" and args.include_diff and args.repo is None:
         parser.error("--include-diff requires --repo")
+    if args.command == "dashboard" and args.include_sensitive and args.repo is None:
+        parser.error("--include-sensitive requires --repo")
     try:
         with store.open_store(args.state_dir) as db:
             if args.command == "init":
@@ -94,6 +101,10 @@ def main(argv=None):
                                             diff_repo=args.repo if args.include_diff else None)
                 print(change.render(report_data))
                 return int(args.include_diff and report_data["diff"]["status"] != "available")
+            elif args.command == "dashboard":
+                output = args.output or args.state_dir / "dashboard.html"
+                dashboard.generate(db, output, repo=args.repo, sensitive=args.include_sensitive)
+                print(output.resolve())
             elif args.command in ("run-test", "verify-test"):
                 result = verification.check(db, args.run_id, args.repo, args.input,
                                             args.expected_sha256, execute=args.command == "run-test",

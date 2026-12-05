@@ -1,0 +1,172 @@
+"""Render a private, offline snapshot of recorder evidence."""
+
+from datetime import datetime, timezone
+from html import escape
+import os
+from pathlib import Path
+
+from . import behavior, change, revision, verification
+
+LABELS = {
+    "synthetic": "Synthetic",
+    "developer_confirmed": "Developer-confirmed",
+    verification.CHECK: "File integrity · blob-sha256",
+    behavior.CHECK: "Software behavior · synthetic-clamp",
+}
+TEMPLATE = Path(__file__).with_name("dashboard.html")
+
+
+def label(value):
+    return escape(LABELS.get(value, value.replace("_", " ").capitalize()))
+
+
+def safe(value):
+    return escape(change._display(value, multiline=True))
+
+
+def badge(value):
+    return f'<span class="badge" data-status="{escape(value)}">{label(value)}</span>'
+
+
+def code(value):
+    return f"<code>{safe(value)}</code>"
+
+
+def patch_html(diff):
+    if diff["status"] != "available":
+        return f'<p class="muted">{label(diff["status"])}</p>'
+    if not diff["patch"]:
+        return '<p class="muted">No committed changes.</p>'
+    lines = []
+    in_hunk = False
+    for line in diff["patch"].split("\n"):
+        style = ""
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@ "):
+            in_hunk = True
+        if in_hunk and line.startswith("+"):
+            style = "add"
+        elif in_hunk and line.startswith("-"):
+            style = "remove"
+        lines.append(f'<span class="{style}">{safe(line)}</span>')
+    return '<pre class="patch" tabindex="0">' + "\n".join(lines) + "</pre>"
+
+
+def attempts_html(attempts):
+    if not attempts:
+        return '<p class="muted">Missing · no attempts recorded for this run.</p>'
+    cards = []
+    for attempt in reversed(attempts):
+        started = safe(attempt["started_at"])
+        finished = safe(attempt["finished_at"] or "Unknown")
+        cards.append(f"""
+<details open class="entry"><summary>{label(attempt['check_name'])}
+{badge(attempt['outcome'])} <small>{label(attempt['reason'])}</small></summary>
+<dl><dt>Tested revision</dt><dd>{code(attempt['target_commit'])}</dd>
+<dt>Attempt</dt><dd>{code(attempt['id'])}</dd>
+<dt>Definition SHA-256</dt><dd>{code(attempt['definition_sha256'])}</dd>
+<dt>Input SHA-256</dt><dd>{code(attempt['input_sha256'] or 'Unknown')}</dd>
+<dt>Started</dt><dd>{started}</dd><dt>Finished</dt><dd>{finished}</dd></dl></details>""")
+    return "".join(cards)
+
+
+def reviews_html(report, sensitive):
+    if not report["reviews"]:
+        return '<p class="muted">Missing · no review recorded for this revision pair.</p>'
+    cards = []
+    for entry in reversed(report["reviews"]):
+        linked = report["run_id"] in entry["run_ids"]
+        association = "Linked to this run" if linked else "Linked to other runs"
+        cited = ", ".join(entry["attempt_ids"]) or "None"
+        reason = safe(entry["reason"]) if sensitive else "Reason omitted from this export."
+        cards.append(f"""
+<details open class="entry"><summary>{badge(entry['decision'])} {label(entry['source'])}
+<small>{association}</small></summary><p class="excerpt">{reason}</p>
+<dl><dt>Recorded</dt><dd>{safe(entry['recorded_at'])}</dd>
+<dt>Review ID</dt><dd>{code(entry['id'])}</dd>
+<dt>Cited attempts</dt><dd>{code(cited)}</dd></dl></details>""")
+    return "".join(cards)
+
+
+def panel(run, report, current, head, sensitive, index):
+    pair = report["revision"]
+    if pair:
+        target = pair["target_commit"]
+        context = ("Target matches export-time HEAD" if target == head else
+                   "Historical revision · HEAD had advanced or differed" if head else
+                   "Repository HEAD unavailable")
+        revisions = f'<dl><dt>Base</dt><dd>{code(pair["base_commit"])}</dd><dt>Target</dt><dd>{code(target)}</dd></dl>'
+    else:
+        context, revisions = "Missing Git revision association", ""
+    request = report["request"]
+    if request:
+        excerpt = safe(request["excerpt"]) if sensitive else "Excerpt omitted from this export."
+        request_html = f'{badge(request["source"])}<pre class="excerpt">{excerpt}</pre>'
+    else:
+        request_html = '<p class="muted">Missing · no approved request recorded.</p>'
+    integrity = ("Unverified here · rerun verify-test with the original path and expected digest."
+                 if any(a["check_name"] == verification.CHECK for a in report["verification_history"])
+                 else "No file integrity attempt recorded for this run.")
+    applicable = (f' · {code(current["attempt_id"])}' if current.get("attempt_id") else "")
+    return f"""
+<section id="run-{index}" class="run" aria-label="Run {index}">
+<header class="run-header"><div><p class="eyebrow">RUN {index:02d} / {label(run['stage'])}</p>
+<h2>{context}</h2></div><div>{badge(run['source'])} {badge(run['state'])}</div></header>
+<p class="muted">{code(run['id'])} · {safe(run['started_at'])}</p>{revisions}
+<div class="comparison"><article><h3>Approved request</h3>{request_html}</article>
+<article><h3>Committed changes</h3>{patch_html(report['diff'])}</article></div>
+<div class="comparison"><article><h3>Applicable verification at export</h3>
+<p class="muted">Scope is the selected target commit, using the current check definition and committed input.</p>
+<p><strong>Software behavior</strong> {badge(current['status'])} · {label(current['reason'])}{applicable}</p>
+<p><strong>File integrity</strong> · {integrity}</p></article>
+<article><h3>Human review</h3>{reviews_html(report, sensitive)}</article></div>
+<article><h3>Recorded attempt history</h3>
+<p class="muted">Each outcome stays attached to its tested revision and definition.</p>
+{attempts_html(report['verification_history'])}</article></section>"""
+
+
+def generate(db, output, *, repo=None, sensitive=False):
+    """Read stored evidence and create a new owner-only HTML file."""
+    head = None
+    if repo is not None:
+        try:
+            head = revision._commit(revision.worktree_root(repo, timeout=15), "HEAD", timeout=15)
+        except ValueError:
+            pass
+    counts = db.execute("""SELECT (SELECT count(*) FROM runs),
+        (SELECT count(DISTINCT target_commit) FROM revision_associations),
+        (SELECT count(*) FROM test_attempts), (SELECT count(*) FROM reviews)""").fetchone()
+    runs = db.execute("SELECT * FROM runs ORDER BY started_at, rowid").fetchall()
+    timeline, panels = [], []
+    for index, run in enumerate(runs, 1):
+        report = change.report(db, run["id"], diff_repo=repo if sensitive else None)
+        pair = report["revision"]
+        if repo is None:
+            current = {"status": "unverified", "reason": "repository_not_supplied"}
+        else:
+            current = verification.check(db, run["id"], repo, execute=False, check_name=behavior.CHECK)
+        short = code(pair["target_commit"][:12]) if pair else "Revision missing"
+        timeline.append(f'<a href="#run-{index}"><strong>Run {index:02d}</strong>'
+                        f'<span>{short}</span>{badge(run["state"])}</a>')
+        panels.append(panel(run, report, current, head, sensitive, index))
+    metrics = "".join(f"<div><strong>{count}</strong><span>{title}</span></div>"
+                      for count, title in zip(counts, ("Recorded runs", "Target revisions",
+                                                      "Verification attempts", "Human reviews")))
+    content = "".join(panels) or '<article><h2>No runs recorded</h2><p>Record a run to populate the timeline.</p></article>'
+    disclosure = "Sensitive excerpts, patches and review reasons included" if sensitive else "Sensitive content omitted"
+    page = TEMPLATE.read_text(encoding="utf-8").replace("<!-- SNAPSHOT -->", f"""
+<div class="snapshot">{disclosure} · {datetime.now(timezone.utc).isoformat(timespec='seconds')}</div>
+<div class="metrics">{metrics}</div>
+<div class="workspace"><nav aria-label="Development timeline"><h2>Development timeline</h2>
+{''.join(timeline)}</nav><div class="panels">{content}</div></div>""")
+    try:
+        fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise ValueError("dashboard output already exists; choose a new file") from None
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(page)
+    except OSError:
+        Path(output).unlink()
+        raise

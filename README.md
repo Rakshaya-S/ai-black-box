@@ -20,3 +20,26 @@ The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` befor
 - [Evidence Pack index](evidence/README.md)
 - [Approved architecture and implementation sequence](docs/plan/mvp.md)
 - [MVP scope and acceptance criteria](docs/research/day-03-validation-report.md)
+
+## Browser dashboard
+
+Run the synthetic demonstration from the project root. It prints the path to a private, self-contained HTML file. Open that file in a browser.
+
+```bash
+bash scripts/dashboard-demo.sh
+```
+
+If your browser cannot open files under the system temporary directory, generate the demo in a private directory under your home directory. Open the printed HTML path from the browser's file picker.
+
+```bash
+demo_root=$(mktemp -d "$HOME/aibb-dashboard.XXXXXXXX") &&
+  TMPDIR="$demo_root" bash scripts/dashboard-demo.sh
+```
+
+To generate a dashboard from an existing recorder store, use the following command. The parent directory must exist and the file must be new.
+
+```bash
+python3 -B -m aibb --state-dir .aibb dashboard --output .aibb/dashboard.html
+```
+
+Supply `--repo /path/to/personal-worktree` to check applicability against committed inputs. Add `--include-sensitive` only if you approve writing request excerpts, code diffs and review reasons to the HTML file. The demo opts in for synthetic fixtures. [Dashboard Build evidence](evidence/build/dashboard.md)
