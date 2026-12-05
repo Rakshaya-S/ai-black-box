@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import behavior, capture, change, dashboard, review, revision, store, verification
+from . import behavior, capture, change, dashboard, pack, review, revision, store, verification
 
 
 def main(argv=None):
@@ -46,6 +46,13 @@ def main(argv=None):
     page.add_argument("--repo", type=Path, help="Git worktree root for applicability and diffs")
     page.add_argument("--include-sensitive", action="store_true",
                       help="approve including request excerpts, committed patches and review reasons")
+    export = commands.add_parser("export-pack", help="create a private portable evidence pack")
+    export.add_argument("--output", type=Path, required=True, help="new pack directory")
+    export.add_argument("--repo", type=Path, help="Git worktree root for applicability and diffs")
+    export.add_argument("--approve-sensitive-sharing", action="store_true",
+                        help="approve sharing request excerpts, committed patches and review reasons")
+    verify = commands.add_parser("verify-pack", help="check a pack against its manifest")
+    verify.add_argument("path", type=Path)
     for name, description in (("run-test", "execute the named independent check"),
                               ("verify-test", "derive status from recorded evidence")):
         check = commands.add_parser(name, help=description)
@@ -75,6 +82,16 @@ def main(argv=None):
         parser.error("--include-diff requires --repo")
     if args.command == "dashboard" and args.include_sensitive and args.repo is None:
         parser.error("--include-sensitive requires --repo")
+    if args.command == "export-pack" and args.approve_sensitive_sharing and args.repo is None:
+        parser.error("--approve-sensitive-sharing requires --repo")
+    if args.command == "verify-pack":
+        try:
+            pack.verify(args.path)
+        except (ValueError, OSError) as error:
+            print(f"Pack verification failed: {error}", file=sys.stderr)
+            return 1
+        print("Pack files match the manifest. This verifies consistency, not authenticity.")
+        return 0
     try:
         with store.open_store(args.state_dir) as db:
             if args.command == "init":
@@ -101,6 +118,10 @@ def main(argv=None):
                                             diff_repo=args.repo if args.include_diff else None)
                 print(change.render(report_data))
                 return int(args.include_diff and report_data["diff"]["status"] != "available")
+            elif args.command == "export-pack":
+                pack.generate(db, args.output, repo=args.repo,
+                              sensitive=args.approve_sensitive_sharing)
+                print(args.output.resolve())
             elif args.command == "dashboard":
                 output = args.output or args.state_dir / "dashboard.html"
                 dashboard.generate(db, output, repo=args.repo, sensitive=args.include_sensitive)

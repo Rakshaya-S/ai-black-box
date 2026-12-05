@@ -1,8 +1,10 @@
 """Render a private, offline snapshot of recorder evidence."""
 
+from contextlib import closing
 from datetime import datetime, timezone
 from html import escape
 import os
+import sqlite3
 from pathlib import Path
 
 from . import behavior, change, revision, verification
@@ -95,7 +97,7 @@ def panel(run, report, current, head, sensitive, index):
         target = pair["target_commit"]
         context = ("Target matches export-time HEAD" if target == head else
                    "Historical revision · HEAD had advanced or differed" if head else
-                   "Repository HEAD unavailable")
+                   "Recorded revision" if head is None else "Repository HEAD unavailable")
         revisions = f'<dl><dt>Base</dt><dd>{code(pair["base_commit"])}</dd><dt>Target</dt><dd>{code(target)}</dd></dl>'
     else:
         context, revisions = "Missing Git revision association", ""
@@ -126,6 +128,65 @@ def panel(run, report, current, head, sensitive, index):
 {attempts_html(report['verification_history'])}</article></section>"""
 
 
+def snapshot(db, *, repo=None, sensitive=False):
+    """Collect the allowlisted report data from one SQLite read snapshot."""
+    with closing(sqlite3.connect(":memory:")) as copy:
+        db.backup(copy)
+        copy.row_factory = sqlite3.Row
+        return _collect(copy, repo, sensitive)
+
+
+def _collect(db, repo, sensitive):
+    entries = []
+    for row in db.execute("SELECT id, started_at, source, stage, state "
+                          "FROM runs ORDER BY started_at, rowid"):
+        run = dict(row)
+        report = change.report(db, run["id"], diff_repo=repo if sensitive else None)
+        attempt_fields = ("id", "run_id", "target_commit", "check_name", "definition_sha256",
+                          "input_sha256", "started_at", "finished_at", "outcome", "reason", "exit_code")
+        report["verification_history"] = [
+            {key: attempt[key] for key in attempt_fields} for attempt in report["verification_history"]
+        ]
+        if not sensitive:
+            if report["request"]:
+                del report["request"]["excerpt"]
+            for review in report["reviews"]:
+                del review["reason"]
+        current = (verification.check(db, run["id"], repo, execute=False,
+                                      check_name=behavior.CHECK) if repo is not None
+                   else {"status": "unverified", "reason": "repository_not_supplied"})
+        entries.append({"run": run, "change_report": report, "behavior_applicability": current})
+    return entries
+
+
+def render_snapshot(entries, *, sensitive=False, head=None, context="Portable evidence pack"):
+    timeline, panels = [], []
+    for index, entry in enumerate(entries, 1):
+        run = entry["run"]
+        report = entry["change_report"]
+        current = entry["behavior_applicability"]
+        pair = report["revision"]
+        short = code(pair["target_commit"][:12]) if pair else "Revision missing"
+        timeline.append(f'<a href="#run-{index}"><strong>Run {index:02d}</strong>'
+                        f'<span>{short}</span>{badge(run["state"])}</a>')
+        panels.append(panel(run, report, current, head, sensitive, index))
+    reports = [entry["change_report"] for entry in entries]
+    counts = (len(entries),
+              len({r["revision"]["target_commit"] for r in reports if r["revision"]}),
+              sum(len(r["verification_history"]) for r in reports),
+              len({review["id"] for r in reports for review in r["reviews"]}))
+    metrics = "".join(f"<div><strong>{count}</strong><span>{title}</span></div>"
+                      for count, title in zip(counts, ("Recorded runs", "Target revisions",
+                                                      "Verification attempts", "Human reviews")))
+    content = "".join(panels) or '<article><h2>No runs recorded</h2><p>Record a run to populate the timeline.</p></article>'
+    disclosure = "Sensitive excerpts, patches and review reasons included" if sensitive else "Sensitive content omitted"
+    return TEMPLATE.read_text(encoding="utf-8").replace("<!-- SNAPSHOT -->", f"""
+<div class="snapshot">{disclosure} · {escape(context)}</div>
+<div class="metrics">{metrics}</div>
+<div class="workspace"><nav aria-label="Development timeline"><h2>Development timeline</h2>
+{''.join(timeline)}</nav><div class="panels">{content}</div></div>""")
+
+
 def generate(db, output, *, repo=None, sensitive=False):
     """Read stored evidence and create a new owner-only HTML file."""
     head = None
@@ -133,33 +194,10 @@ def generate(db, output, *, repo=None, sensitive=False):
         try:
             head = revision._commit(revision.worktree_root(repo, timeout=15), "HEAD", timeout=15)
         except ValueError:
-            pass
-    counts = db.execute("""SELECT (SELECT count(*) FROM runs),
-        (SELECT count(DISTINCT target_commit) FROM revision_associations),
-        (SELECT count(*) FROM test_attempts), (SELECT count(*) FROM reviews)""").fetchone()
-    runs = db.execute("SELECT * FROM runs ORDER BY started_at, rowid").fetchall()
-    timeline, panels = [], []
-    for index, run in enumerate(runs, 1):
-        report = change.report(db, run["id"], diff_repo=repo if sensitive else None)
-        pair = report["revision"]
-        if repo is None:
-            current = {"status": "unverified", "reason": "repository_not_supplied"}
-        else:
-            current = verification.check(db, run["id"], repo, execute=False, check_name=behavior.CHECK)
-        short = code(pair["target_commit"][:12]) if pair else "Revision missing"
-        timeline.append(f'<a href="#run-{index}"><strong>Run {index:02d}</strong>'
-                        f'<span>{short}</span>{badge(run["state"])}</a>')
-        panels.append(panel(run, report, current, head, sensitive, index))
-    metrics = "".join(f"<div><strong>{count}</strong><span>{title}</span></div>"
-                      for count, title in zip(counts, ("Recorded runs", "Target revisions",
-                                                      "Verification attempts", "Human reviews")))
-    content = "".join(panels) or '<article><h2>No runs recorded</h2><p>Record a run to populate the timeline.</p></article>'
-    disclosure = "Sensitive excerpts, patches and review reasons included" if sensitive else "Sensitive content omitted"
-    page = TEMPLATE.read_text(encoding="utf-8").replace("<!-- SNAPSHOT -->", f"""
-<div class="snapshot">{disclosure} · {datetime.now(timezone.utc).isoformat(timespec='seconds')}</div>
-<div class="metrics">{metrics}</div>
-<div class="workspace"><nav aria-label="Development timeline"><h2>Development timeline</h2>
-{''.join(timeline)}</nav><div class="panels">{content}</div></div>""")
+            head = ""
+    entries = snapshot(db, repo=repo, sensitive=sensitive)
+    page = render_snapshot(entries, sensitive=sensitive, head=head,
+                           context=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     try:
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:

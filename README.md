@@ -43,3 +43,24 @@ python3 -B -m aibb --state-dir .aibb dashboard --output .aibb/dashboard.html
 ```
 
 Supply `--repo /path/to/personal-worktree` to check applicability against committed inputs. Add `--include-sensitive` only if you approve writing request excerpts, code diffs and review reasons to the HTML file. The demo opts in for synthetic fixtures. [Dashboard Build evidence](evidence/build/dashboard.md)
+
+## Portable Evidence Pack
+
+Generate and verify a complete synthetic demo from the project root.
+
+```bash
+pack_path=$(bash scripts/dashboard-demo.sh --pack) &&
+  python3 -B -m aibb verify-pack "$pack_path"
+printf '%s\n' "$pack_path"
+```
+
+Open `dashboard.html` from the printed directory and read its `README.md` for reviewer instructions. If the browser cannot access system temporary files, set `TMPDIR` to a private directory under your home directory as shown in the dashboard instructions.
+
+Export from your own recorder store into a new directory. The default omits request excerpts, patches and review reasons.
+
+```bash
+python3 -B -m aibb --state-dir .aibb export-pack --output .aibb/evidence-pack
+python3 -B -m aibb verify-pack .aibb/evidence-pack
+```
+
+Supply `--repo /path/to/personal-worktree` to evaluate software behavioral applicability. Add `--approve-sensitive-sharing` only if you approve including request excerpts, committed patches and review reasons. The demo approves sharing its synthetic fixture content. Matching fingerprints establish file consistency with the manifest. Authenticity requires a separately trusted reference. [Portable pack Build evidence](evidence/build/pack.md)

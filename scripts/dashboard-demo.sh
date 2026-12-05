@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Generate an offline dashboard from disposable synthetic fixture evidence.
+# Generate an offline dashboard or portable pack from disposable synthetic fixture evidence.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+if [[ $# -gt 0 && ( $# -ne 1 || $1 != --pack ) ]]; then
+  printf 'Usage: bash scripts/dashboard-demo.sh [--pack]\n' >&2
+  exit 2
+fi
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 repo="$fixture/repo"
@@ -35,7 +39,11 @@ print(result["attempt_id"])' "$expected" <<< "$result")
 done
 printf 'dirty worktree content\n' > "$repo/clamp.py"
 output=$(mktemp -d)
-if ! app dashboard --repo "$repo" --include-sensitive --output "$output/dashboard.html"; then
+if [[ ${1:-} == --pack ]]; then
+  app export-pack --repo "$repo" --approve-sensitive-sharing --output "$output/evidence-pack"
+else
+  app dashboard --repo "$repo" --include-sensitive --output "$output/dashboard.html"
+fi || {
   rmdir -- "$output"
   exit 1
-fi
+}
