@@ -17,14 +17,14 @@
 |---|---|
 | Understand | The developer accepted the findings, including the live capture blocker. Earlier records preserve their status at the time of writing. |
 | Plan | Completed December 2. [Developer decision and assessment settings](plan/architecture.md) · [Approved MVP plan](../docs/plan/mvp.md). |
-| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). [Explicit Git revision integration](build/revision.md). [Independent committed-input verification](build/verification.md). [December 3 personal preflight](build/capture-preflight.md) reproduced the host helper failure on CLI 0.173.0. [Developer-confirmed review records](build/review.md). [Independent synthetic software testing](build/behavior.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
-| Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). [Developer manual checks and 13 automated tests passed on synthetic JSONL](build/jsonl.md). [Developer manual checks and 17 automated tests passed with revision integration](build/revision.md). [Developer manual checks and 26 passing recorder regression tests for committed file integrity](build/verification.md). [29 tests passed after review integration](build/review.md#observed-build-verification). [34 recorder regression tests passed after behavioral verification integration](build/behavior.md#observed-build-results). Release-level testing is pending. |
+| Build | [Initial CLI and SQLite foundation](build/foundation.md). [Synthetic JSONL processing](build/jsonl.md). [Explicit Git revision integration](build/revision.md). [Independent committed-input verification](build/verification.md). [December 3 personal preflight](build/capture-preflight.md) reproduced the host helper failure on CLI 0.173.0. [Developer-confirmed review records](build/review.md). [Independent synthetic software testing](build/behavior.md). [Prompt-to-diff integration and CLI walkthrough](build/change.md). Genuine, safely isolated live capture remains the highest-priority open release gate. |
+| Test | [Developer-reported manual checks and nine passing automated tests on synthetic inputs](build/foundation.md). [Developer manual checks and 13 automated tests passed on synthetic JSONL](build/jsonl.md). [Developer manual checks and 17 automated tests passed with revision integration](build/revision.md). [Developer manual checks and 26 passing recorder regression tests for committed file integrity](build/verification.md). [29 tests passed after review integration](build/review.md#observed-build-verification). [34 recorder regression tests passed after behavioral verification integration](build/behavior.md#observed-build-results). [Developer independently confirmed the Module 7 walkthrough and 36 passing regression tests](build/change.md#independent-developer-verification--december-5-2026). Release-level testing is pending. |
 | Review | Review recording validated on synthetic fixtures. Product review is pending. |
 | Document | Future product/user documentation. Research reports and repository guidance are available now. |
 | Ship | Pending release artifact and revision. |
 | Automate | Pending an actual automation execution and its result. |
 
-## File fingerprints for the current working copy
+## File fingerprints for the repository snapshot
 
 SHA-256 over the exact file bytes, with paths relative to the repository root. These hashes support later comparisons to a separately kept copy. Editing both the documents and this index can replace the reference. The index excludes itself.
 
@@ -48,6 +48,7 @@ f2db0ab9d7b9ad0fc3465cb26a16a5406107e11a24d41cbe26e420e85ed8a7b3  evidence/build
 497ba31c8486ccc985b450f730837474a626c3a56a5411b653c28fe86f6a39cd  evidence/build/capture-preflight.md
 a7a0c875384ab212b7cd7adab4948afe25b20796ec932d6b9e5456e2c78cac10  evidence/build/review.md
 b36892828e1fef5187c2fb2c0f24c5cd1b7275c3fcf0905261a521d383cc5f7e  evidence/build/behavior.md
+32db74b6343f9fac8100d2d4458ef2b3443044c7e7c4876e47d1f7ce7c391328  evidence/build/change.md
 ```
 
 ## Experiment A host preflight follow-up · December 1, 2026

@@ -97,6 +97,15 @@ REVIEW_SCHEMA = (
     """,
 )
 
+REQUEST_SCHEMA = """
+CREATE TABLE approved_requests (
+    run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id),
+    excerpt TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source = 'developer_confirmed')
+)
+"""
+
 
 def is_commit_oid(value):
     return re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
@@ -142,8 +151,11 @@ def open_store(directory):
             if version == 3:
                 for statement in REVIEW_SCHEMA:
                     db.execute(statement)
-                db.execute("PRAGMA user_version = 4")
-            elif version != 4:
+                version = 4
+            if version == 4:
+                db.execute(REQUEST_SCHEMA)
+                db.execute("PRAGMA user_version = 5")
+            elif version != 5:
                 raise ValueError("unsupported database version")
         yield db
 

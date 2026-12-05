@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import behavior, capture, review, revision, store, verification
+from . import behavior, capture, change, review, revision, store, verification
 
 
 def main(argv=None):
@@ -32,6 +32,15 @@ def main(argv=None):
     link.add_argument("--repo", type=Path, required=True, help="Git worktree root")
     link.add_argument("--base", required=True)
     link.add_argument("--target", required=True)
+    request = commands.add_parser("record-request", help="record one developer-approved excerpt")
+    request.add_argument("run_id")
+    request.add_argument("--approved-stdin", action="store_true", required=True,
+                         help="approve storing the selected excerpt supplied on stdin")
+    report = commands.add_parser("change-report", help="view local request and change evidence")
+    report.add_argument("run_id")
+    report.add_argument("--repo", type=Path, help="Git worktree root for the committed diff")
+    report.add_argument("--include-diff", action="store_true",
+                        help="approve displaying sensitive paths and patch in this local preview")
     for name, description in (("run-test", "execute the named independent check"),
                               ("verify-test", "derive status from recorded evidence")):
         check = commands.add_parser(name, help=description)
@@ -57,6 +66,8 @@ def main(argv=None):
     show.add_argument("run_id")
 
     args = parser.parse_args(argv)
+    if args.command == "change-report" and args.include_diff and args.repo is None:
+        parser.error("--include-diff requires --repo")
     try:
         with store.open_store(args.state_dir) as db:
             if args.command == "init":
@@ -74,6 +85,15 @@ def main(argv=None):
             elif args.command == "associate-revision":
                 added = revision.associate(db, args.run_id, args.repo, args.base, args.target)
                 print("added" if added else "duplicate")
+            elif args.command == "record-request":
+                added = change.record_request(db, args.run_id,
+                                              sys.stdin.buffer.read(change.MAX_EXCERPT_BYTES + 1))
+                print("added" if added else "duplicate")
+            elif args.command == "change-report":
+                report_data = change.report(db, args.run_id,
+                                            diff_repo=args.repo if args.include_diff else None)
+                print(change.render(report_data))
+                return int(args.include_diff and report_data["diff"]["status"] != "available")
             elif args.command in ("run-test", "verify-test"):
                 result = verification.check(db, args.run_id, args.repo, args.input,
                                             args.expected_sha256, execute=args.command == "run-test",

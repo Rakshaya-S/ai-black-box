@@ -61,7 +61,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_cli_review_history_persistence_and_privacy(self):
         with sqlite3.connect(self.state / "evidence.sqlite3") as db:
-            for table in ("review_attempts", "review_runs", "reviews"):
+            for table in ("approved_requests", "review_attempts", "review_runs", "reviews"):
                 db.execute(f"DROP TABLE {table}")
             db.execute("PRAGMA user_version = 3")
         self.assertEqual(json.loads(self.cli("review-status").stdout)["status"], "missing")

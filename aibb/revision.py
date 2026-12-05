@@ -51,6 +51,27 @@ def resolve_pair(repo, base, target):
     return base_oid, base_oid if target == base else _commit(repo, target, timeout=15)
 
 
+def diff(repo, base, target):
+    """Read a committed patch and a machine-readable file inventory."""
+    if not all(store.is_commit_oid(oid) for oid in (base, target)):
+        raise ValueError("invalid normalized revisions")
+    if resolve_pair(repo, base, target) != (base, target):
+        raise ValueError("stored revisions unavailable")
+    opts = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
+            "--ignore-submodules=none", "--submodule=short")
+    args = {"error": "committed diff unavailable", "timeout": 15}
+    stats = _git(repo, *opts, "--numstat", "-z", base, target, "--", **args)
+    patch = _git(repo, *opts, "--patch", "--src-prefix=a/", "--dst-prefix=b/",
+                 base, target, "--", **args)
+    files = []
+    for entry in stats.split(b"\0")[:-1]:
+        added, deleted, path = entry.split(b"\t", 2)
+        files.append({"path": path.decode("utf-8", "backslashreplace"),
+                      "additions": None if added == b"-" else int(added),
+                      "deletions": None if deleted == b"-" else int(deleted)})
+    return {"files": files, "patch": patch.decode("utf-8", "backslashreplace")}
+
+
 def associate(db, run_id, repo, base, target):
     """Record a developer-selected pair and a separate worktree observation."""
     repo = worktree_root(repo)
