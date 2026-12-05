@@ -100,4 +100,4 @@ The assistant reran all 34 recorder regression tests in 12.256 seconds with the 
 
 The assistant also replayed the documented CLI walkthrough on fresh disposable commits. A (`de1775e57f8d17df9a9757dd83e543ee641e0f10`) passed, B (`d5caa046e4c1afaa3b6c0bfb7ae2bb98730478b9`) failed with `assertion_failed`, and C (`fe4652ad93ac199707b393592e1b7b60fac0677b`) passed. B and C both reported `stale` before execution. Querying A after C returned the original passing attempt `eb222ceb-c187-4c50-a350-24307f9054ba`.
 
-No independently supplied developer verification results or manual fixture output were provided for Module 6. The results above are assistant-observed.
+**Independent developer verification, supplied during Module 7.** The developer reported that all 34 Module 6 recorder regression tests passed in 12.418 seconds. The developer supplied manual walkthrough output confirming that A passed, B failed, C passed, and A's original attempt remained available. These are developer-supplied results, separate from the assistant executions above. The developer run's full commit IDs, attempt IDs and file fingerprints were unavailable in the supplied summary.
