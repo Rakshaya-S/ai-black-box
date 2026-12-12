@@ -19,9 +19,9 @@ evidence.json contains the same run evidence and summarizes lifecycle records.
 A stage marked missing has no recorded run in this snapshot. Run states describe
 recorded evidence and do not establish completion of a lifecycle stage.
 
-Synthetic runs, developer-confirmed requests and human review decisions are
+Synthetic runs, imported interactive turns, developer-confirmed requests and human review decisions are
 labeled. Git associations identify revisions and do not establish AI authorship.
-Genuine Codex capture remains an open release gate. This is an application export,
+Imported command outcomes are Codex-reported. Automatic live-stream capture remains unverified. This is an application export,
 separate from the final competition submission Evidence Pack.
 
 Behavioral applicability is scoped to each recorded target and the check
@@ -56,7 +56,9 @@ def generate(db, output, *, repo=None, sensitive=False):
     evidence = {
         "schema_version": VERSION,
         "sensitive_content_approved_for_sharing": sensitive,
-        "genuine_codex_capture": "unavailable",
+        "genuine_codex_capture": ("imported_interactive" if any(
+            e["run"]["source"] == "imported_interactive" for e in entries) else "unavailable"),
+        "automatic_live_stream_capture": "unverified",
         "lifecycle": lifecycle,
         "runs": entries,
     }

@@ -60,7 +60,7 @@ def _display(value, *, multiline=False):
 def render(report_data):
     data = report_data
     lines = [f"Local change report for run {data['run_id']}",
-             f"Run evidence: {data['run_source']} (genuine Codex capture unavailable in this MVP)"]
+             f"Run evidence: {data['run_source']}"]
     request = data["request"]
     if request:
         lines.append(f"\nApproved request ({request['source']}, {request['recorded_at']})")

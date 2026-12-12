@@ -2,7 +2,7 @@
 
 AI Black Box is a local-first recorder in development for tracing a Codex-assisted change from request to release. The MVP will connect opt-in Codex execution evidence, Git revisions, test results, and human review in an offline Evidence Pack.
 
-Plan is complete. The initial Build CLI stores **synthetic** runs in an owner-only SQLite state directory. Safe live capture remains the highest-priority unresolved Build task and a mandatory release gate.
+The Build CLI stores synthetic runs and explicitly imported interactive Codex turns in an owner-only SQLite state directory. Automatic live-stream capture remains an open release gate.
 
 From the project root with Python 3.10 on Linux, run:
 
@@ -20,6 +20,50 @@ The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` befor
 - [Evidence Pack index](evidence/README.md)
 - [Approved architecture and implementation sequence](docs/plan/mvp.md)
 - [MVP scope and acceptance criteria](docs/research/day-03-validation-report.md)
+
+## Import a personal interactive Codex session
+
+From the project root, use Bash in the authenticated personal Ubuntu environment with
+`CODEX_HOME` set to `$HOME/.codex-personal`. The importer supports the Linux x64
+npm installation of Codex CLI 0.174.0 and sessions recorded by that interactive CLI.
+Use the UUID from the specific session you approve and its exact workspace directory.
+
+To independently verify the approved disposable fixture, run the following in one shell.
+Paste only the UUID at the silent prompt.
+
+```bash
+check_dir=$(mktemp -d)
+fixture="/tmp/aibb-interactive-probe-$(id -u)/ai-black-box-fixture"
+read -rsp 'Approved fixture session UUID: ' approved_id
+printf '\n'
+aibb_check() { python3 -B -m aibb --state-dir "$check_dir/state" "$@"; }
+import_args=(import-session --session-id "$approved_id" --expected-project "$fixture" --stage test)
+aibb_check "${import_args[@]}"
+aibb_check "${import_args[@]}"
+aibb_check dashboard --output "$check_dir/dashboard.html"
+aibb_check export-pack --output "$check_dir/pack"
+aibb_check verify-pack "$check_dir/pack"
+printf 'Open %s/dashboard.html\n' "$check_dir"
+python3 -B -m unittest discover -v
+```
+
+The first import of this fixture returns one completed run with result `added`.
+The second returns `unchanged` and the same recorder run ID. Use `aibb_check show RUN_ID`
+with that ID to see the normalized snapshot. The dashboard and pack show one file
+update, a completed command with exit 0, and a failed command with exit 1.
+The source is `imported_interactive`. Independent verification history stays empty
+until a revision is linked and a separate check is recorded.
+
+Each source turn receives its own recorder run. The stage is developer-supplied.
+The importer reads private stdio, checks the thread identity and directory before
+requesting full turns, and follows ascending pages. Only normalized command and
+file-change items are saved. File aliases are local to a turn. Missing exit codes
+and start times remain unknown. Re-import can extend an incomplete turn. Conflicting
+history aborts the transaction. Imports have a two-minute read budget, an 8 MiB
+response limit and a 64 MiB session transfer limit. App Server needs normal personal
+runtime access for startup. A startup failure is returned to the caller.
+
+[December 12 fixture validation](evidence/build/session-import.md)
 
 ## Browser dashboard
 

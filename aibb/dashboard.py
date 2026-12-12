@@ -7,9 +7,11 @@ import os
 import sqlite3
 from pathlib import Path
 
-from . import behavior, change, revision, verification
+from . import behavior, change, revision, store, verification
 
 LABELS = {
+    "inProgress": "In progress",
+    "imported_interactive": "Imported interactive Codex session",
     "synthetic": "Synthetic",
     "developer_confirmed": "Developer-confirmed",
     verification.CHECK: "File integrity · blob-sha256",
@@ -91,6 +93,34 @@ def reviews_html(report, sensitive):
     return "".join(cards)
 
 
+def imported_html(turn):
+    if not turn:
+        return ""
+    rows = []
+    for item in turn["items"]:
+        if item["item_type"] == "command_execution":
+            exit_code = item["exit_code"]
+            detail = f"Exit {exit_code}" if exit_code is not None else "Exit code unknown"
+        elif item["changes"] is None:
+            detail = "Change details unknown"
+        else:
+            changes = []
+            for file in item["changes"]:
+                name = f"File {file['file_alias']} · {label(file['kind'])}"
+                if "move_to_alias" in file:
+                    name += f" to file {file['move_to_alias']}"
+                changes.append(name)
+            detail = ", ".join(changes) or "No file entries"
+        rows.append(f"<li>Item {item['ordinal']} · {label(item['item_type'])} · "
+                    f"{label(item['status'] or 'unknown')} · {detail}</li>")
+    return (f"<article><h3>Codex-reported activity</h3>"
+            f"<p>Codex {safe(turn['cli_version'])} · Session {turn['session_alias']} · Turn {turn['position']} · "
+            f"Reported status {label(turn['reported_status'] or 'unknown')} · "
+            f"Imported {safe(turn['imported_at'])}</p>"
+            + ("<ul>" + "".join(rows) + "</ul>" if rows else "<p>No recorded command or file-change items.</p>")
+            + "</article>")
+
+
 def panel(run, report, current, head, sensitive, index):
     pair = report["revision"]
     if pair:
@@ -115,7 +145,8 @@ def panel(run, report, current, head, sensitive, index):
 <section id="run-{index}" class="run" aria-label="Run {index}">
 <header class="run-header"><div><p class="eyebrow">RUN {index:02d} / {label(run['stage'])}</p>
 <h2>{context}</h2></div><div>{badge(run['source'])} {badge(run['state'])}</div></header>
-<p class="muted">{code(run['id'])} · {safe(run['started_at'])}</p>{revisions}
+<p class="muted">{code(run['id'])} · {safe(run['started_at'] or 'Start time unknown')}</p>{revisions}
+{imported_html(run.get('interactive_turn'))}
 <div class="comparison"><article><h3>Approved request</h3>{request_html}</article>
 <article><h3>Committed changes</h3>{patch_html(report['diff'])}</article></div>
 <div class="comparison"><article><h3>Applicable verification at export</h3>
@@ -141,6 +172,8 @@ def _collect(db, repo, sensitive):
     for row in db.execute("SELECT id, started_at, source, stage, state "
                           "FROM runs ORDER BY started_at, rowid"):
         run = dict(row)
+        if run["source"] == "imported_interactive":
+            run["interactive_turn"] = store.interactive_turn(db, run["id"])
         report = change.report(db, run["id"], diff_repo=repo if sensitive else None)
         attempt_fields = ("id", "run_id", "target_commit", "check_name", "definition_sha256",
                           "input_sha256", "started_at", "finished_at", "outcome", "reason", "exit_code")

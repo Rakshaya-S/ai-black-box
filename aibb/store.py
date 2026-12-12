@@ -1,5 +1,6 @@
 """SQLite storage for normalized single-turn evidence. Inputs contain no raw JSONL."""
 
+import json
 import os
 import re
 import sqlite3
@@ -16,7 +17,7 @@ ITEMS = ("command_execution", "file_change", "other")
 STATUSES = ("in_progress", "completed", "failed", "declined")
 TERMINAL = {"turn.completed": "completed", "turn.failed": "failed"}
 
-# The foundation accepts synthetic runs only. Extend provenance at the live adapter.
+# Original v1 definition, used when migrating older stores.
 RUN_SCHEMA = """
 CREATE TABLE runs (
     id TEXT PRIMARY KEY NOT NULL,
@@ -107,6 +108,44 @@ CREATE TABLE approved_requests (
 """
 
 
+def _migrate_imports(db):
+    # SQLite requires a table rebuild to widen the original CHECK constraints.
+    db.execute("""CREATE TABLE runs_next (
+        id TEXT PRIMARY KEY NOT NULL, started_at TEXT,
+        source TEXT NOT NULL CHECK(source IN ('synthetic', 'imported_interactive')),
+        stage TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('incomplete','completed','failed','interrupted'))
+    )""")
+    db.execute("INSERT INTO runs_next SELECT id, started_at, source, stage, state FROM runs")
+    db.execute("DROP TABLE runs")
+    db.execute("ALTER TABLE runs_next RENAME TO runs")
+    db.execute("""CREATE TABLE IF NOT EXISTS imported_sessions (
+        alias INTEGER PRIMARY KEY, lookup BLOB NOT NULL UNIQUE
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS imported_turns (
+        run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id),
+        session_alias INTEGER NOT NULL REFERENCES imported_sessions(alias),
+        turn_key BLOB NOT NULL, position INTEGER NOT NULL,
+        imported_at TEXT NOT NULL, reported_status TEXT, items TEXT NOT NULL,
+        cli_version TEXT NOT NULL,
+        UNIQUE(session_alias, turn_key), UNIQUE(session_alias, position)
+    )""")
+    if db.execute("PRAGMA foreign_key_check").fetchone():
+        raise ValueError("invalid recorder reference during migration")
+
+
+def interactive_turn(db, run_id):
+    row = db.execute("SELECT session_alias, position, imported_at, reported_status, items, cli_version "
+                     "FROM imported_turns WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    turn = dict(row)
+    turn["items"] = json.loads(turn["items"])
+    for item in turn["items"]:
+        del item["lookup"]
+    return turn
+
+
 def is_commit_oid(value):
     return re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
 
@@ -132,7 +171,7 @@ def open_store(directory):
 
     with closing(sqlite3.connect(path)) as db:
         db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
+        db.execute("PRAGMA foreign_keys = OFF")  # Rebuild the v5 parent table atomically.
         with db:
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -154,9 +193,13 @@ def open_store(directory):
                 version = 4
             if version == 4:
                 db.execute(REQUEST_SCHEMA)
-                db.execute("PRAGMA user_version = 5")
-            elif version != 5:
+                version = 5
+            if version == 5:
+                _migrate_imports(db)
+                db.execute("PRAGMA user_version = 6")
+            elif version != 6:
                 raise ValueError("unsupported database version")
+        db.execute("PRAGMA foreign_keys = ON")
         yield db
 
 
@@ -192,9 +235,11 @@ def append_event(db, run_id, ordinal, kind, *, alias=None, item_type=None,
     with db:
         # Serialize duplicate checks, ordinal assignment checks and terminal updates.
         db.execute("BEGIN IMMEDIATE")
-        run = db.execute("SELECT state FROM runs WHERE id = ?", (run_id,)).fetchone()
+        run = db.execute("SELECT state, source FROM runs WHERE id = ?", (run_id,)).fetchone()
         if run is None:
             raise ValueError("unknown run")
+        if run["source"] != "synthetic":
+            raise ValueError("manual events require a synthetic run")
         existing = db.execute("SELECT kind, alias, item_type, status, exit_code FROM events "
                               "WHERE run_id = ? AND ordinal = ?", (run_id, ordinal)).fetchone()
         if existing is not None:
@@ -250,7 +295,9 @@ def read_run(db, run_id):
         ).fetchone()
         attempts = db.execute("SELECT * FROM test_attempts WHERE run_id = ? ORDER BY rowid",
                               (run_id,))
-        return {**dict(row), "test_attempts": [dict(a) for a in attempts],
+        imported = ({"interactive_turn": interactive_turn(db, run_id)}
+                    if row["source"] == "imported_interactive" else {})
+        return {**dict(row), **imported, "test_attempts": [dict(a) for a in attempts],
                 "events": [dict(event) for event in events],
                 "revision": ({**dict(association), "worktree_dirty": bool(association["worktree_dirty"])}
                              if association is not None else None)}

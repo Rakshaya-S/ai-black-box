@@ -89,7 +89,7 @@ class ChangeTests(unittest.TestCase):
         added = self.cli(*command, "--approved-stdin", input_text="Approved\x1b[31m\n")
         self.assertEqual(added.stdout.strip(), "added", added.stderr)
         with store.open_store(self.state) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 6)
             self.assertFalse(change.record_request(db, run, b"Approved\x1b[31m"))
             for unknown, excerpt in ((run, b"Unapproved"), ("missing", b"Approved"), (run, b"\xff"),
                                      (run, b"x" * 4097), (run, b"\0")):

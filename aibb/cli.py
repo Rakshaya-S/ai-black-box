@@ -1,4 +1,4 @@
-"""Command-line interface for the synthetic recorder foundation."""
+"""Record and review local AI Black Box evidence."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import behavior, capture, change, dashboard, pack, review, revision, store, verification
+from . import behavior, capture, change, dashboard, pack, review, revision, session_import, store, verification
 
 
 def main(argv=None):
@@ -27,6 +27,10 @@ def main(argv=None):
     event.add_argument("--exit-code", type=int)
     ingest = commands.add_parser("ingest-synthetic", help="read synthetic Codex JSONL from stdin")
     ingest.add_argument("run_id")
+    imported = commands.add_parser("import-session", help="import one approved personal Codex thread")
+    imported.add_argument("--session-id", required=True, help="UUID of the explicitly approved thread")
+    imported.add_argument("--expected-project", required=True, type=Path, help="approved project directory")
+    imported.add_argument("--stage", required=True, choices=store.STAGES)
     link = commands.add_parser("associate-revision", help="link a run to two Git commits")
     link.add_argument("run_id")
     link.add_argument("--repo", type=Path, required=True, help="Git worktree root")
@@ -106,6 +110,9 @@ def main(argv=None):
             elif args.command == "ingest-synthetic":
                 outcome = capture.ingest_synthetic(db, args.run_id, sys.stdin.buffer)
                 print(outcome)
+            elif args.command == "import-session":
+                turns = session_import.import_session(db, args.session_id, args.expected_project, args.stage)
+                print(json.dumps({"source": "imported_interactive", "turns": turns}))
             elif args.command == "associate-revision":
                 added = revision.associate(db, args.run_id, args.repo, args.base, args.target)
                 print("added" if added else "duplicate")
