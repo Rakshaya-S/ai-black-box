@@ -107,6 +107,48 @@ python3 -B -m aibb --state-dir .aibb dashboard --output .aibb/dashboard.html
 
 Supply `--repo /path/to/personal-worktree` to check applicability against committed inputs. Add `--include-sensitive` only if you approve writing request excerpts, code diffs and review reasons to the HTML file. The demo opts in for synthetic fixtures. [Dashboard Build evidence](evidence/build/dashboard.md)
 
+## Release Evidence Summary
+
+Select the exact base and target for an offline assessment above the timeline.
+Try the synthetic demo first. The middle revision has a recorded digest match,
+a failing behavior check and a request for changes. Expand the prior run to see
+the earlier approval. The final revision passed its own check.
+
+```bash
+bash scripts/dashboard-demo.sh --release
+pack_path=$(bash scripts/dashboard-demo.sh --release --pack) &&
+  python3 -B -m aibb verify-pack "$pack_path" &&
+  printf 'Open %s/dashboard.html\n' "$pack_path"
+```
+
+For an existing store, enter the two Git revisions you intend to assess.
+Run these commands at the project root. Both exports use the default privacy settings.
+
+```bash
+read -r -p 'Release base commit> ' base
+read -r -p 'Release target commit> ' target
+selection=(--repo . --release-base "$base" --release-target "$target")
+out=$(mktemp -d)
+python3 -B -m aibb --state-dir .aibb dashboard "${selection[@]}" --output "$out/dashboard.html"
+python3 -B -m aibb --state-dir .aibb export-pack "${selection[@]}" --output "$out/pack"
+python3 -B -m aibb verify-pack "$out/pack"
+```
+
+Both selectors and `--repo` are required together. Add `--prior-run ID` only
+to identify a related run at a different target. Its checks and decisions stay
+stale for this selection. Other runs remain outside the assessment. The timeline
+and pack still include **all runs**. Without selectors there is no summary or
+`release_summary` field in `evidence.json`.
+
+The summary uses only runs linked to the exact pair. Expand linked runs for
+request presence, Codex-reported activity and latest review coverage. An
+applicable check can fail. The latest start in scope takes precedence even
+when interrupted. The timeline retains its broader target-based lookup.
+Use `verify-test` with the original file path and expected digest to reassess
+historical file integrity. Behavioral checks cover reviewed synthetic clamp
+fixtures only. Record real project tests separately. The developer decides
+whether to release. [Implementation and test evidence](evidence/build/release-summary.md)
+
 ## Portable Evidence Pack
 
 The developer [approved the dashboard change](evidence/build/dogfood.md) and

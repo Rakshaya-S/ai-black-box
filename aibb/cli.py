@@ -55,6 +55,10 @@ def main(argv=None):
     export.add_argument("--repo", type=Path, help="Git worktree root for applicability and diffs")
     export.add_argument("--approve-sensitive-sharing", action="store_true",
                         help="approve sharing request excerpts, committed patches and review reasons")
+    for output_command in (page, export):
+        output_command.add_argument("--release-base", help="base commit for the Release Evidence Summary")
+        output_command.add_argument("--release-target", help="target commit for the Release Evidence Summary")
+        output_command.add_argument("--prior-run", help="associated run at an explicitly related earlier target")
     verify = commands.add_parser("verify-pack", help="check a pack against its manifest")
     verify.add_argument("path", type=Path)
     for name, description in (("run-test", "execute the named independent check"),
@@ -97,6 +101,12 @@ def main(argv=None):
         print("Pack files match the manifest. This verifies consistency, not authenticity.")
         return 0
     try:
+        release_pair = None
+        if args.command in ("dashboard", "export-pack") and any(
+                value is not None for value in (args.release_base, args.release_target, args.prior_run)):
+            if not (args.repo and args.release_base and args.release_target):
+                parser.error("release selection requires --repo, --release-base and --release-target")
+            release_pair = revision.resolve_pair(args.repo, args.release_base, args.release_target)
         with store.open_store(args.state_dir) as db:
             if args.command == "init":
                 print("ready")
@@ -127,11 +137,13 @@ def main(argv=None):
                 return int(args.include_diff and report_data["diff"]["status"] != "available")
             elif args.command == "export-pack":
                 pack.generate(db, args.output, repo=args.repo,
-                              sensitive=args.approve_sensitive_sharing)
+                              sensitive=args.approve_sensitive_sharing,
+                              release_pair=release_pair, prior_run=args.prior_run)
                 print(args.output.resolve())
             elif args.command == "dashboard":
                 output = args.output or args.state_dir / "dashboard.html"
-                dashboard.generate(db, output, repo=args.repo, sensitive=args.include_sensitive)
+                dashboard.generate(db, output, repo=args.repo, sensitive=args.include_sensitive,
+                                   release_pair=release_pair, prior_run=args.prior_run)
                 print(output.resolve())
             elif args.command in ("run-test", "verify-test"):
                 result = verification.check(db, args.run_id, args.repo, args.input,

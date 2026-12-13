@@ -8,7 +8,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-from . import behavior, change, revision, store, verification
+from . import behavior, change, release, revision, store, verification
 
 LABELS = {
     "cli": "CLI",
@@ -213,12 +213,114 @@ def panel(run, report, current, head, sensitive, index):
 {attempts_html(report['verification_history'])}</article></section>"""
 
 
+def _release_attempt(attempt):
+    mismatch = attempt.get("mismatch")
+    detail = f" · {label(mismatch)}" if mismatch else ""
+    if attempt.get("superseded"):
+        detail += " · Superseded"
+    return (f"<p>{badge(attempt['relevance'])} {label(attempt['outcome'])} · "
+            f"{label(attempt['reason'])}{detail} · {code(attempt['id'])}</p>")
+
+
+def _release_check(check, title):
+    attempts = check["attempts"]
+    name = code(check["check_name"])
+    if check["check_name"] == behavior.CHECK:
+        name += " · Reviewed synthetic fixtures only"
+    result = f"<h3>{title} {badge(check['status'])}</h3><p>{name}</p>"
+    current = check.get("attempt_id")
+    other = []
+    for attempt in attempts:
+        if attempt["id"] == current or (not current and not attempt["superseded"]):
+            result += _release_attempt(attempt)
+        else:
+            other.append(_release_attempt(attempt))
+    if other:
+        result += (f'<details class="entry"><summary>Other attempts ({len(other)})</summary>'
+                   + "".join(other) + "</details>")
+    return f"<article>{result}</article>"
+
+
+def _release_review(review, total):
+    result = f"<h3>Human review {badge(review['status'])}</h3>"
+    if review["history"]:
+        latest = review["history"][-1]
+        result += (f"<p>Latest decision covers {len(latest['run_ids'])} of {_count(total, 'run')} · "
+                   f"{code(latest['id'])}</p><p>Cited attempts · "
+                   f"{code(', '.join(latest['attempt_ids']) or 'None')}</p>")
+        for key, title in (("superseded_attempt_ids", "Superseded"), ("missing_attempt_ids", "Missing")):
+            if review[key]:
+                result += f"<p>{title} · {code(', '.join(review[key]))}</p>"
+    return f"<article>{result}</article>"
+
+
+def release_html(summary):
+    if summary is None:
+        return ""
+    total = len(summary["runs"])
+    counts = " · ".join(f"{label(key)} {count}" for group in ("by_source", "by_state")
+                        for key, count in sorted(summary[group].items()))
+    history = summary["review"]["history"]
+    covered = set(history[-1]["run_ids"]) if history else set()
+    links = []
+    for run in summary["runs"]:
+        index = run["timeline_index"]
+        request = "Approved request" if run["approved_request"] else "Missing request"
+        coverage = "In latest review" if run["id"] in covered else "No coverage in latest review"
+        activity = ""
+        if "codex_activity" in run:
+            activity = f"<br>Codex-reported · {safe(run['codex_activity'])}"
+        links.append(f'<p><a style="color:var(--accent)" href="#run-{index}">Run {index:02d}</a>'
+                     f" · {label(run['source'])} · {label(run['state'])} · {request} · {coverage}{activity}</p>")
+    activity = (f'<details class="entry"><summary>Linked runs</summary>{"".join(links)}</details>'
+                if links else badge("missing"))
+    prior = summary["prior"]
+    comparison = ""
+    if prior:
+        rows = [f"<p>{code(a['check_name'])} · {label(a['outcome'])} · {label(a['reason'])} · "
+                f"{code(a['id'])}</p>" for a in prior["attempts"]]
+        rows.extend(f"<p>Review · {label(r['decision'])} · {code(r['id'])}</p>" for r in prior["reviews"])
+        comparison = (f'<details class="entry"><summary>Explicit prior run {badge(prior["relevance"])}'
+                      f' · {label(prior["reason"])}</summary><p>{code(prior["run_id"])}</p>'
+                      f'<p>{code(prior["base_commit"])} → {code(prior["target_commit"])}</p>'
+                      + "".join(rows) + "</details>")
+    gaps = "".join(f"<li>{safe(gap)}</li>" for gap in summary["gaps"])
+    return f"""
+<section class="run" aria-label="Release Evidence Summary">
+<p class="eyebrow">SELECTED CHANGE</p><h2>Release Evidence Summary</h2>
+<dl><dt>Base</dt><dd>{code(summary['base_commit'])}</dd>
+<dt>Target</dt><dd>{code(summary['target_commit'])}</dd></dl>
+<div class="comparison"><article><h3>Linked activity · {_count(total, 'run')}</h3>
+<p>{counts}</p><p>Approved requests · {summary['approved_requests']} of {total}</p>
+<p class="muted">Unrelated runs excluded · {summary['unrelated_runs']}</p>{activity}</article>
+{_release_review(summary['review'], total)}</div>
+<div class="comparison">{_release_check(summary['integrity'], 'Committed-file integrity')}
+{_release_check(summary['behavior'], 'Software behavior')}</div>
+<article><h3>Evidence gaps and actions</h3><ol>{gaps}</ol>
+<p class="muted">{safe(summary['scope_note'])}</p>{comparison}</article>
+<p class="muted">Full timeline below. Per-run behavior lookups use the recorded target across all runs.</p>
+</section>"""
+
+
 def snapshot(db, *, repo=None, sensitive=False):
     """Collect the allowlisted report data from one SQLite read snapshot."""
+    return export_snapshot(db, repo=repo, sensitive=sensitive)[0]
+
+
+def export_snapshot(db, *, repo=None, sensitive=False, release_pair=None, prior_run=None):
+    """Collect timeline and optional release assessment from the same SQLite copy."""
     with closing(sqlite3.connect(":memory:")) as copy:
         db.backup(copy)
         copy.row_factory = sqlite3.Row
-        return _collect(copy, repo, sensitive)
+        entries = _collect(copy, repo, sensitive)
+        if release_pair is None:
+            return entries, None
+        summary = release.assess(copy, entries, repo, release_pair, prior_run)
+        for run in summary["runs"]:
+            turn = entries[run["timeline_index"] - 1]["run"].get("interactive_turn")
+            if turn:
+                run["codex_activity"] = _activity_summary(turn["items"])
+        return entries, summary
 
 
 def _collect(db, repo, sensitive):
@@ -246,7 +348,7 @@ def _collect(db, repo, sensitive):
     return entries
 
 
-def render_snapshot(entries, *, sensitive=False, head=None, context="Portable evidence pack"):
+def render_snapshot(entries, *, summary=None, sensitive=False, head=None, context="Portable evidence pack"):
     timeline, panels = [], []
     for index, entry in enumerate(entries, 1):
         run = entry["run"]
@@ -270,11 +372,11 @@ def render_snapshot(entries, *, sensitive=False, head=None, context="Portable ev
     return TEMPLATE.read_text(encoding="utf-8").replace("<!-- SNAPSHOT -->", f"""
 <div class="snapshot">{disclosure} · {escape(context)}</div>
 <div class="metrics">{metrics}</div>
-<div class="workspace"><nav aria-label="Development timeline"><h2>Development timeline</h2>
+{release_html(summary)}<div class="workspace"><nav aria-label="Development timeline"><h2>Development timeline</h2>
 {''.join(timeline)}</nav><div class="panels">{content}</div></div>""")
 
 
-def generate(db, output, *, repo=None, sensitive=False):
+def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior_run=None):
     """Read stored evidence and create a new owner-only HTML file."""
     head = None
     if repo is not None:
@@ -282,8 +384,9 @@ def generate(db, output, *, repo=None, sensitive=False):
             head = revision._commit(revision.worktree_root(repo, timeout=15), "HEAD", timeout=15)
         except ValueError:
             head = ""
-    entries = snapshot(db, repo=repo, sensitive=sensitive)
-    page = render_snapshot(entries, sensitive=sensitive, head=head,
+    entries, summary = export_snapshot(db, repo=repo, sensitive=sensitive,
+                                       release_pair=release_pair, prior_run=prior_run)
+    page = render_snapshot(entries, sensitive=sensitive, head=head, summary=summary,
                            context=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     try:
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

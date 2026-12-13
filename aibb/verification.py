@@ -83,6 +83,13 @@ def _read_input(repo, target, path):
     return data, sha256(data).hexdigest()
 
 
+def behavior_definition():
+    spec = [behavior.CHECK, FLAGS, behavior.PROGRAM, sys.implementation.name,
+            tuple(sys.version_info), behavior.INPUT, behavior.REVIEWED_DIGESTS, behavior.EXITS,
+            TIMEOUT, LIMIT]
+    return sha256(json.dumps(spec, separators=(",", ":")).encode()).hexdigest()
+
+
 def check(db, run_id, repo, path=None, expected=None, *, execute, check_name=CHECK):
     if check_name == CHECK:
         if path is None or expected is None:
@@ -92,10 +99,7 @@ def check(db, run_id, repo, path=None, expected=None, *, execute, check_name=CHE
         if path is not None or expected is not None:
             raise ValueError("synthetic-clamp uses the fixed committed clamp.py fixture")
         path = behavior.INPUT
-        spec = [check_name, FLAGS, behavior.PROGRAM, sys.implementation.name,
-                tuple(sys.version_info), path, behavior.REVIEWED_DIGESTS, behavior.EXITS,
-                TIMEOUT, LIMIT]
-        definition = sha256(json.dumps(spec, separators=(",", ":")).encode()).hexdigest()
+        definition = behavior_definition()
     else:
         raise ValueError("unknown independent check")
     row = db.execute("SELECT target_commit FROM revision_associations WHERE run_id = ?",

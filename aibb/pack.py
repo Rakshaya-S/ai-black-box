@@ -46,8 +46,10 @@ def _json(data):
     return (json.dumps(data, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
-def generate(db, output, *, repo=None, sensitive=False):
-    entries = dashboard.snapshot(db, repo=repo, sensitive=sensitive)
+def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior_run=None):
+    entries, summary = dashboard.export_snapshot(
+        db, repo=repo, sensitive=sensitive, release_pair=release_pair, prior_run=prior_run)
+
     lifecycle = {}
     for stage in store.STAGES:
         runs = [entry["run"] for entry in entries if entry["run"]["stage"] == stage]
@@ -62,10 +64,12 @@ def generate(db, output, *, repo=None, sensitive=False):
         "lifecycle": lifecycle,
         "runs": entries,
     }
+    if summary is not None:
+        evidence["release_summary"] = summary
     payload = {
         "README.md": (README + "\nSensitive content: "
                       + ("approved for sharing in this export." if sensitive else "omitted.") + "\n").encode(),
-        "dashboard.html": dashboard.render_snapshot(entries, sensitive=sensitive).encode(),
+        "dashboard.html": dashboard.render_snapshot(entries, sensitive=sensitive, summary=summary).encode(),
         "evidence.json": _json(evidence),
     }
     payload[MANIFEST] = _json({
