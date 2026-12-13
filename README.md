@@ -1,8 +1,8 @@
 # AI Black Box
 
-AI Black Box is a local-first recorder in development for tracing a Codex-assisted change from request to release. The MVP will connect opt-in Codex execution evidence, Git revisions, test results, and human review in an offline Evidence Pack.
+AI Black Box is a local-first recorder in development for tracing a Codex-assisted change from request to release. It connects developer-approved interactive session imports, Git revisions, verification attempts and human review in an offline Evidence Pack.
 
-The Build CLI stores synthetic runs and explicitly imported interactive Codex turns in an owner-only SQLite state directory. Automatic live-stream capture remains an open release gate.
+The primary capture method is explicit import of a selected personal Codex CLI or VS Code session. The CLI stores imported turns and labeled synthetic runs in an owner-only SQLite state directory. Automatic live-stream capture remains unverified and is deferred until after the competition.
 
 From the project root with Python 3.10 on Linux, run:
 
@@ -18,8 +18,9 @@ python3 -m unittest discover -v
 The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` before the subcommand to choose a private directory. Event ordinals start at 1. Reuse the same run ID and ordinals for replay. Each new `start` creates a distinct synthetic attempt. A stream stays incomplete until a terminal turn arrives. The stored state describes the stream. The process exit and independent checks belong to the future capture adapter.
 
 - [Evidence Pack index](evidence/README.md)
-- [Approved architecture and implementation sequence](docs/plan/mvp.md)
-- [MVP scope and acceptance criteria](docs/research/day-03-validation-report.md)
+- [Current MVP architecture, acceptance criteria and roadmap](docs/plan/competition-mvp.md)
+- [December 13 project dogfood results and limits](evidence/build/dogfood.md)
+- [Original December 2 plan](docs/plan/mvp.md) and [historical validation criteria](docs/research/day-03-validation-report.md)
 
 ## Import a personal interactive Codex session
 
@@ -28,7 +29,9 @@ From the project root, use Bash in the authenticated personal Ubuntu environment
 installation and the interactive thread's recorded CLI version independently.
 Each must be exactly `0.174.0` or `0.177.4`. Evidence retains the thread's recorded
 version even when the installed version differs. The December 12 genuine CLI
-fixture used 0.174.0. A genuine 0.177.4 import with the source correction is pending.
+fixture used 0.174.0. On December 13 the developer confirmed five genuine VS Code
+turns imported using 0.177.4, repeat-import deduplication and Chrome inspection
+of the exported dashboard. Public disclosure review of that pack is pending.
 Use the UUID from the specific session you approve and its exact workspace directory.
 
 Before requesting turns, the importer checks the thread ID, project directory,
@@ -105,6 +108,12 @@ python3 -B -m aibb --state-dir .aibb dashboard --output .aibb/dashboard.html
 Supply `--repo /path/to/personal-worktree` to check applicability against committed inputs. Add `--include-sensitive` only if you approve writing request excerpts, code diffs and review reasons to the HTML file. The demo opts in for synthetic fixtures. [Dashboard Build evidence](evidence/build/dashboard.md)
 
 ## Portable Evidence Pack
+
+The developer [approved the dashboard change](evidence/build/dogfood.md) and
+cited the passing committed-file integrity check. Built-in software behavior
+checks cover reviewed synthetic fixtures only. Recorder regression
+results are documented separately. See the [model and reasoning register](evidence/plan/model-decisions.md)
+for developer-confirmed settings and their evidence sources.
 
 Generate and verify a complete synthetic demo from the project root.
 

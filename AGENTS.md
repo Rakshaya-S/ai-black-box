@@ -1,6 +1,6 @@
 # AI Black Box
 
-AI Black Box is a local-first recorder for a solo developer reviewing a Codex-assisted release. Start with the [Evidence Pack index](evidence/README.md) and [MVP scope and acceptance criteria](docs/research/day-03-validation-report.md).
+AI Black Box is a local-first recorder for a solo developer reviewing a Codex-assisted release. Start with the [Evidence Pack index](evidence/README.md) and [current MVP architecture and acceptance criteria](docs/plan/competition-mvp.md).
 
 ## Working in this repository
 
@@ -14,4 +14,6 @@ AI Black Box is a local-first recorder for a solo developer reviewing a Codex-as
 
 ## Current handoff
 
-The developer accepted the Understand-stage findings and approved the [MVP plan](docs/plan/mvp.md) on December 2, 2026. Build has started with a synthetic storage foundation. Day 2 Experiment B passed within its fixture scope. Experiment A remains blocked. Safe live structured capture is the highest-priority unresolved Build task and a mandatory release gate. Defer startup diagnosis until authorized. The historical recovery harness can start a real model in live mode.
+On December 13, 2026 the developer made interactive session import the primary competition MVP capture method, revising the [December 2 plan](docs/plan/mvp.md). Import only a thread the developer explicitly approves for the selected project. [Project dogfooding](evidence/build/dogfood.md) is developer-confirmed. Public disclosure review is pending. Automatic live capture remains unverified and is deferred until after the competition. The historical recovery harness can start a real model in live mode. Keep startup diagnosis deferred until authorized.
+
+Prioritize the Release Evidence Summary, release verification automation, lifecycle evidence and a runnable release. The Model & Reasoning Advisor is deferred. Feature freeze is December 19 and the internal submission target is December 26. Follow the developer's authorization for each stage.
