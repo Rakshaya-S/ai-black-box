@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from .store import STAGES
 
-VERSION = "0.174.0"
+SUPPORTED_VERSIONS = ("0.174.0", "0.177.4")
 PAGE_BYTES = 8 * 1024 * 1024
 TOTAL_BYTES = 64 * 1024 * 1024
 TERMINAL = ("completed", "failed", "interrupted")
@@ -94,8 +94,15 @@ def _turn(raw, session_id, project):
                     name = operation.get("type")
                     entry = {"file_alias": files.setdefault(path, len(files) + 1),
                              "kind": name if name in ("add", "delete", "update") else "unknown"}
-                    if operation.get("movePath") is not None:
-                        dest = _scoped_path(project, operation["movePath"])
+                    # Both schemas use move_path. Keep the earlier importer's spelling
+                    # for existing replays, without letting it mask another destination.
+                    if "move_path" in operation and "movePath" in operation:
+                        _require(operation["move_path"] == operation["movePath"],
+                                 "conflicting move destinations")
+                    move = operation.get("move_path", operation.get("movePath"))
+                    if move is not None:
+                        _require(name == "update", "unexpected move destination")
+                        dest = _scoped_path(project, move)
                         entry["move_to_alias"] = files.setdefault(dest, len(files) + 1)
                     changes.append(entry)
             event.update(item_type="file_change", changes=changes)
@@ -110,7 +117,8 @@ async def read_turns(call, session_id, project):
     _require(thread.get("id") == session_id and thread.get("cwd") == str(project),
              "thread ID or project directory mismatch")
     _require(thread.get("source") == "cli", "expected an interactive CLI thread")
-    _require(thread.get("cliVersion") == VERSION, "unsupported recorded CLI version")
+    recorded_version = thread.get("cliVersion")
+    _require(recorded_version in SUPPORTED_VERSIONS, "unsupported recorded CLI version")
     del meta, thread
     turns, seen, cursors = [], set(), set()
     params = {"threadId": session_id, "itemsView": "full", "sortDirection": "asc", "limit": 1}
@@ -118,6 +126,7 @@ async def read_turns(call, session_id, project):
         page = await call("thread/turns/list", params)
         for raw in _array(page.get("data")):
             turn = _turn(raw, session_id, project)
+            turn["cli_version"] = recorded_version
             _require(turn["key"] not in seen, "repeated turn in paginated history")
             seen.add(turn["key"])
             turns.append(turn)
@@ -178,9 +187,10 @@ def _installation():
                       "x86_64-unknown-linux-musl/bin/codex")
             if binary.is_file():
                 manifest = _object(json.loads((binary.parent.parent / "codex-package.json").read_bytes()))
-                if manifest.get("version") == VERSION:
+                if manifest.get("version") in SUPPORTED_VERSIONS:
                     return binary
-    raise ImportFailure("expected the supported Linux x64 Codex 0.174.0 npm installation")
+    raise ImportFailure("expected a supported Linux x64 Codex npm installation: "
+                        + " or ".join(SUPPORTED_VERSIONS))
 
 
 async def _collect(session_id, project):
@@ -257,6 +267,8 @@ def _save_turns(db, session_id, stage, turns):
             state = status if status in TERMINAL else "incomplete"
             items = json.dumps(turn["items"], separators=(",", ":"))
             if old:
+                _require(old["cli_version"] == turn["cli_version"],
+                         "recorded CLI version conflicts with prior import")
                 _require(old["turn_key"] == turn["key"] and old["stage"] == stage,
                          "turn order or selected stage conflicts with prior import")
                 run_id = old["run_id"]
@@ -277,7 +289,7 @@ def _save_turns(db, session_id, stage, turns):
                 db.execute("INSERT INTO runs VALUES (?, ?, 'imported_interactive', ?, ?)",
                            (run_id, turn["started_at"], stage, state))
                 db.execute("INSERT INTO imported_turns VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                           (run_id, alias, turn["key"], position, now, status, items, VERSION))
+                           (run_id, alias, turn["key"], position, now, status, items, turn["cli_version"]))
                 action = "added"
             summary.append({"turn": position, "run_id": run_id, "state": state, "result": action})
     return summary

@@ -29,3 +29,49 @@ In Chrome, the developer confirmed that the dashboard showed imported interactiv
 The developer verified the Evidence Pack against its manifest and reported all 52 regression tests passing in 23.828 seconds.
 
 [Independent verification commands](../../README.md#import-a-personal-interactive-codex-session)
+
+## Phase 1 compatibility · December 13, 2026
+
+**Schema review and synthetic regression checks passed.** Genuine runtime verification
+of 0.177.4 and cross-version reads remains pending. The December 12 fixture directory
+was absent and was not recreated. No Codex process or real session was used for these tests.
+
+The tagged [0.174.0 response schema](https://raw.githubusercontent.com/openai/codex/rust-v0.174.0/codex-rs/app-server-protocol/schema/json/v2/ThreadTurnsListResponse.json)
+and [0.177.4 response schema](https://raw.githubusercontent.com/openai/codex/rust-v0.177.4/codex-rs/app-server-protocol/schema/json/v2/ThreadTurnsListResponse.json)
+both specify `move_path` on updates. The importer checks the destination against the
+approved project and stores only its alias. It accepts the earlier replay spelling
+`movePath` and rejects conflicting destinations. Older completed snapshots that
+omitted a move destination may conflict on re-import. Existing evidence stays intact.
+
+The assistant ran these checks on the uncommitted tree based on
+`5e3d435273819e91426c3e4f0446b5db6db67ce2`.
+
+| Check | Observed result |
+|---|---|
+| `python3 -B -m unittest -q tests.test_session_import` | 15 passed. An initial fixture incorrectly used the project root as an outside path. The corrected test uses a sibling directory. |
+| `python3 -B -m unittest discover -q` | 57 passed in 26.880 seconds. |
+
+Temporary synthetic npm manifests and a Python stdio peer exercised both installed
+versions with both recorded versions. Re-import preserved the run ID and the
+recorded version. Unsupported installations were rejected before launch and
+unsupported thread versions before turn access. Test fixtures used automatic
+temporary directory cleanup.
+
+The application and test fingerprint using the December 12 command above was
+`9fbee5190186fd103090980c586ad79b6d01875c3288ea955ac101932d36d240`.
+No separately held reference was supplied.
+
+### Independent developer verification · December 13, 2026
+
+The developer independently ran the Phase 1 checks on the working tree based on
+`5e3d435273819e91426c3e4f0446b5db6db67ce2` and reported the following results.
+
+| Check | Developer-reported result |
+|---|---|
+| Importer suite (`tests.test_session_import`) | All 15 tests passed in 0.775 seconds. |
+| Full regression suite (unittest discovery) | All 57 tests passed in 23.925 seconds. |
+| `git diff --check` | Passed. |
+| Working tree | Only the five expected files were modified. |
+
+The importer checks used synthetic protocol inputs. Genuine Codex CLI 0.177.4
+runtime verification remains pending for the real-project dogfood session.

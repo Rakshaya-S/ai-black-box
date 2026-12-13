@@ -24,12 +24,20 @@ The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` befor
 ## Import a personal interactive Codex session
 
 From the project root, use Bash in the authenticated personal Ubuntu environment with
-`CODEX_HOME` set to `$HOME/.codex-personal`. The importer supports the Linux x64
-npm installation of Codex CLI 0.174.0 and sessions recorded by that interactive CLI.
+`CODEX_HOME` set to `$HOME/.codex-personal`. The importer checks the Linux x64 npm
+installation and the interactive thread's recorded CLI version independently.
+Each must be exactly `0.174.0` or `0.177.4`. Evidence retains the thread's recorded
+version even when the installed version differs. The December 12 genuine fixture
+used 0.174.0. Coverage for 0.177.4 is limited to schema review and synthetic
+protocol tests pending a genuine import.
 Use the UUID from the specific session you approve and its exact workspace directory.
 
-To independently verify the approved disposable fixture, run the following in one shell.
-Paste only the UUID at the silent prompt.
+Run `python3 -B -m unittest -v tests.test_session_import` from the project root
+to verify the importer with synthetic inputs only.
+
+The following commands document the December 12 disposable fixture check.
+That workspace is no longer present. The commands require the original project
+directory and its explicitly approved session UUID.
 
 ```bash
 check_dir=$(mktemp -d)

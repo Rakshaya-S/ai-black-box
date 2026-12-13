@@ -2,6 +2,7 @@
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -26,13 +27,13 @@ class ImportTests(unittest.TestCase):
         self.project.mkdir()
         self.session = str(uuid4())
         self.meta = {"thread": {"id": self.session, "cwd": str(self.project),
-                                "source": "cli", "cliVersion": imp.VERSION, "preview": PRIVATE}}
+                                "source": "cli", "cliVersion": "0.174.0", "preview": PRIVATE}}
         self.one = {"id": PRIVATE + "turn", "status": "completed", "startedAt": 1700000000,
                     "itemsView": "full", "items": [
                         {"type": "userMessage", "content": [PRIVATE]},
                         {"type": "fileChange", "id": PRIVATE + "patch", "status": "completed",
                          "changes": [{"path": str(self.project / PRIVATE), "diff": PRIVATE,
-                                      "kind": {"type": "update", "movePath": PRIVATE + "new"}}]},
+                                      "kind": {"type": "update", "move_path": PRIVATE + "new"}}]},
                         {"type": "commandExecution", "id": PRIVATE + "success", "status": "completed",
                          "command": PRIVATE, "aggregatedOutput": PRIVATE, "exitCode": 0},
                         {"type": "commandExecution", "id": PRIVATE + "failure", "status": "failed",
@@ -98,7 +99,8 @@ class ImportTests(unittest.TestCase):
 
     def test_scope_checked_before_turn_access(self):
         for field, value in (("id", str(uuid4())), ("cwd", "/unrelated"), ("source", "exec"),
-                             ("source", {"subAgent": {}}), ("cliVersion", "unknown")):
+                             ("source", {"subAgent": {}}), ("cliVersion", "0.177.5"),
+                             ("cliVersion", "0.174.0-beta"), ("cliVersion", None), ("cliVersion", [])):
             with self.subTest(field=field):
                 meta = {**self.meta["thread"], field: value}
                 call = AsyncMock(return_value={"thread": meta})
@@ -167,14 +169,32 @@ class ImportTests(unittest.TestCase):
             raw["items"][-1].update(replacement)
             with self.assertRaises(imp.ImportFailure):
                 self.fetch(self.reader({"data": [raw], "nextCursor": None}))
-        raw = deepcopy(self.one)
-        raw["items"][1]["changes"][0]["kind"]["movePath"] = "../other"
-        with self.assertRaisesRegex(imp.ImportFailure, "outside"):
-            self.fetch(self.reader({"data": [raw], "nextCursor": None}))
+    def test_move_destination_scope_and_conflicts(self):
+        for fields in ({"move_path": "../other"}, {"move_path": str(self.root / "other")},
+                       {"move_path": ""}, {"move_path": 1}, {"move_path": "bad\0path"},
+                       {"movePath": "../other"}, {"move_path": "new", "movePath": "../other"},
+                       {"move_path": "../other", "movePath": "new"}, {"type": "add", "move_path": "new"}):
+            with self.subTest(fields=fields):
+                raw = deepcopy(self.one)
+                raw["items"][1]["changes"][0]["kind"] = {"type": "update", **fields}
+                with self.assertRaises(imp.ImportFailure):
+                    self.fetch(self.reader({"data": [raw], "nextCursor": None}))
 
-    def test_private_stdio_and_sanitized_rpc_errors(self):
+    def test_null_move_and_legacy_replay(self):
+        raw = deepcopy(self.one)
+        kind = raw["items"][1]["changes"][0]["kind"]
+        kind["move_path"] = None
+        turn, = self.fetch(self.reader({"data": [raw], "nextCursor": None}))
+        self.assertEqual(turn["items"][0]["changes"], [{"file_alias": 1, "kind": "update"}])
+        del kind["move_path"]
+        kind["movePath"] = PRIVATE + "new"
+        with store.open_store(self.state) as db:
+            first, = self.save(db, raw)
+            repeat, = self.save(db, self.one)
+            self.assertEqual(repeat, {**first, "result": "unchanged"})
+
+    def write_peer(self, peer, response):
         # Run the actual stdio client against a disposable protocol peer.
-        peer = self.root / "peer"
         peer.write_text("""#!/usr/bin/python3
 import json, os, sys
 assert sys.argv[1:4] == ['app-server', '--listen', 'stdio://']
@@ -186,16 +206,75 @@ for expected in ('initialize','initialized','thread/read','thread/turns/list'):
     if expected=='thread/read':
         print(json.dumps({'id':msg['id'],'result':META}),flush=True)
     elif expected=='thread/turns/list':
-        print(json.dumps({'id':msg['id'],'error':{'message':'PRIVATE_IMPORT_CANARY'}}),flush=True)
+        print(json.dumps({'id':msg['id'],**RESPONSE}),flush=True)
     else:
         print(json.dumps({'method':'notification','params':'PRIVATE_IMPORT_CANARY'}),flush=True)
         print(json.dumps({'id':msg['id'],'result':{}}),flush=True)
-""".replace("META", repr(self.meta)))
+""".replace("META", repr(self.meta)).replace("RESPONSE", repr(response)))
         peer.chmod(0o700)
+
+    def test_private_stdio_and_sanitized_rpc_errors(self):
+        peer = self.root / "peer"
+        self.write_peer(peer, {"error": {"message": PRIVATE}})
         with store.open_store(self.state) as db, patch.object(imp, "_installation", return_value=peer):
             with self.assertRaisesRegex(imp.ImportFailure, "^App Server rejected thread/turns/list$"):
                 imp.import_session(db, self.session, self.project, "build")
             self.assertEqual(db.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+
+    @contextmanager
+    def synthetic_installation(self):
+        home = self.root / ".codex-personal"
+        home.mkdir()
+        package = self.root / ".nvm/versions/node/synthetic"
+        launcher = package / "bin/codex"
+        launcher.parent.mkdir(parents=True)
+        launcher.touch()
+        vendor = package / "node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl"
+        binary = vendor / "bin/codex"
+        binary.parent.mkdir(parents=True)
+        binary.touch()
+        with patch.dict("os.environ", {"CODEX_HOME": str(home), "PATH": str(launcher.parent)}), \
+                patch.object(Path, "home", return_value=self.root), \
+                patch("os.path.lexists", return_value=False):
+            yield vendor / "codex-package.json", binary
+
+    def test_supported_version_pairs_preserve_recorded_version_on_reimport(self):
+        with self.synthetic_installation() as (manifest, peer), store.open_store(self.state) as db:
+            for recorded, other in (("0.174.0", "0.177.4"), ("0.177.4", "0.174.0")):
+                session = str(uuid4())
+                self.meta["thread"].update(id=session, cliVersion=recorded)
+                self.write_peer(peer, {"result": {"data": [self.one], "nextCursor": None}})
+                for installed in (other, recorded):
+                    with self.subTest(installed=installed, recorded=recorded):
+                        manifest.write_text(json.dumps({"version": installed}))
+                        result, = imp.import_session(db, session, self.project, "build")
+                        if installed == other:
+                            self.assertEqual(result["result"], "added")
+                            first = result
+                        else:
+                            self.assertEqual(result, {**first, "result": "unchanged"})
+                        turn = store.interactive_turn(db, result["run_id"])
+                        self.assertEqual(turn["cli_version"], recorded)
+            self.assertEqual(db.execute("SELECT count(*) FROM runs").fetchone()[0], 2)
+
+    def test_unsupported_installation_rejected_before_launch(self):
+        with self.synthetic_installation() as (manifest, _), \
+                patch.object(asyncio, "create_subprocess_exec") as launch:
+            for version in ("0.173.0", "0.177.5", "0.177.4-beta", None, []):
+                with self.subTest(version=version):
+                    manifest.write_text(json.dumps({"version": version}))
+                    with self.assertRaisesRegex(imp.ImportFailure, "supported Linux"):
+                        asyncio.run(imp._collect(self.session, self.project))
+            launch.assert_not_called()
+
+    def test_changed_recorded_version_cannot_rewrite_or_extend_history(self):
+        with store.open_store(self.state) as db:
+            first, = self.save(db, self.one)
+            self.meta["thread"]["cliVersion"] = "0.177.4"
+            with self.assertRaisesRegex(imp.ImportFailure, "version conflicts"):
+                self.save(db, self.one, self.two)
+            self.assertEqual(store.interactive_turn(db, first["run_id"])["cli_version"], "0.174.0")
+            self.assertEqual(db.execute("SELECT count(*) FROM runs").fetchone()[0], 1)
 
     def test_personal_home_guard(self):
         with patch.dict("os.environ", {"CODEX_HOME": "/unrelated"}):
