@@ -75,3 +75,50 @@ The developer independently ran the Phase 1 checks on the working tree based on
 
 The importer checks used synthetic protocol inputs. Genuine Codex CLI 0.177.4
 runtime verification remains pending for the real-project dogfood session.
+
+## Dashboard turn summaries · December 13, 2026
+
+The standalone and portable dashboards summarize each imported turn under
+**Codex-reported activity**. A failed command status or nonzero exit counts as
+failure. Otherwise, in-progress and declined commands count as incomplete.
+Success requires a completed command with exit 0. Remaining outcomes are unknown.
+The turn status has no effect on these counts.
+
+Completed file changes count each turn-local file alias once per operation.
+An update with a destination counts as a move. Other item statuses and missing
+details are shown separately. These counts describe reported activity. Independent
+verification still requires its own recorded attempts.
+
+The assistant tested the uncommitted tree based on
+`a229ea05b9ccb4e24bf9645c7cfb0a505a7f3a94`. The application and test fingerprint
+using the December 12 command above was
+`428d76b74cd923cc5c1d1ab226f98b37f82adea254a647a4d3f4ec2e2a62c9bb`.
+
+| Check | Observed result |
+|---|---|
+| `python3 -B -m unittest -q tests.test_session_import` | 19 passed in 1.181 seconds, including both dashboard exports, pack verification and privacy checks. |
+| `python3 -B -m unittest discover -q` | 61 passed in 27.248 seconds. |
+
+The assistant parsed a synthetic dashboard preview and observed **2 commands ·
+1 succeeded · 1 failed · 1 file updated** for a completed turn with two updates
+to the same alias. Temporary recorder state was removed. An owner-only synthetic
+HTML preview was retained outside the repository for local inspection. Browser
+review and import of the genuine development session remain pending.
+
+### Independent verification of turn summaries · December 13, 2026
+
+The developer independently verified the dashboard changes on the working tree
+based on `a229ea05b9ccb4e24bf9645c7cfb0a505a7f3a94` and reported these results.
+
+| Check | Developer-reported result |
+|---|---|
+| Focused suite (`tests.test_session_import`) | All 19 tests passed in 0.826 seconds. |
+| Full regression suite (unittest discovery) | All 61 tests passed in 24.044 seconds. |
+| `git diff --check` | Passed. |
+| Working tree | Exactly the four expected files were modified. |
+
+During final review, the assistant recomputed the application and test fingerprint.
+It matched the value recorded above. The four files were `aibb/dashboard.py`,
+`tests/test_session_import.py`, `evidence/build/session-import.md` and
+`evidence/README.md`. Genuine Codex CLI 0.177.4 runtime verification and visual
+browser review of the turn summaries remain pending.

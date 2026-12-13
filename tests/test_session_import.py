@@ -87,15 +87,68 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(output["automatic_live_stream_capture"], "unverified")
         self.assertEqual(output["genuine_codex_capture"], "imported_interactive")
         for path in (self.root / "page", self.root / "pack/dashboard.html"):
-            for term in ("Codex-reported activity", "Exit 0", "Exit 1", "Exit code unknown",
+            page = path.read_text()
+            for term in ("Codex-reported activity", "Independent checks", "Exit 0", "Exit 1", "Exit code unknown",
                          "Imported interactive Codex session", "Interrupted", "File 1"):
-                self.assertIn(term, path.read_text())
+                self.assertIn(term, page)
+            self.assertEqual(page.count("2 commands · 1 succeeded · 1 failed · 1 file moved"), 1)
+            self.assertEqual(page.count("1 command · 1 incomplete"), 1)
         for path in self.root.rglob("*"):
             if path.is_file():
                 data = path.read_bytes()
                 for secret in (PRIVATE, str(self.project), self.session):
                     self.assertNotIn(secret.encode(), data)
         self.assertNotIn('"lookup"', json.dumps(output))
+
+    def render_turn(self, items):
+        with store.open_store(self.state) as db:
+            result, = self.save(db, {**self.one, "items": items})
+            turn = store.interactive_turn(db, result["run_id"])
+        return dashboard.imported_html(turn)
+
+    def test_completed_turn_keeps_mixed_outcomes_and_counts_distinct_files(self):
+        items = deepcopy(self.one["items"])
+        del items[1]["changes"][0]["kind"]["move_path"]
+        items.append({**items[1], "id": "repeat-update"})
+        html = self.render_turn(items)
+        self.assertIn("Turn status Completed", html)
+        self.assertIn("<strong>2 commands · 1 succeeded · 1 failed · 1 file updated</strong>", html)
+        self.assertEqual(html.count("File 1 · Update"), 2)
+        self.assertNotIn(PRIVATE, html)
+
+    def test_command_summary_handles_partial_and_conflicting_evidence(self):
+        outcomes = [("completed", 0), ("completed", 2), ("failed", None), ("failed", 0),
+                    ("inProgress", None), ("declined", None), ("completed", None), (None, 0),
+                    (None, None)]
+        html = self.render_turn([
+            {"type": "commandExecution", "id": str(i), "status": status, "exitCode": code}
+            for i, (status, code) in enumerate(outcomes)
+        ])
+        self.assertIn("9 commands · 1 succeeded · 3 failed · 2 incomplete · 3 unknown", html)
+        self.assertIn("Declined · Exit code unknown", html)
+
+    def test_file_summary_separates_completed_operations_from_other_items(self):
+        changes = [{"path": PRIVATE + str(i), "kind": {"type": kind}}
+                   for i, kind in enumerate(("add", "add", "delete", "other"))]
+        patch = {"type": "fileChange", "status": "completed", "changes": changes}
+        html = self.render_turn([
+            {**patch, "id": "applied"},
+            {**patch, "id": "failed", "status": "failed",
+             "changes": [{"path": PRIVATE, "kind": {"type": "update"}}]},
+            {**patch, "id": "pending", "status": "inProgress"},
+            {**patch, "id": "missing", "changes": None},
+            {**patch, "id": "empty", "changes": []},
+        ])
+        self.assertIn("0 commands · 2 files added · 1 file deleted · 1 file with unknown change type", html)
+        self.assertIn("1 file-change item failed · 1 file-change item incomplete", html)
+        self.assertIn("1 file-change item with unknown details · 1 file-change item with no entries", html)
+        self.assertNotIn("file updated", html)
+        self.assertNotIn(PRIVATE, html)
+
+    def test_turn_without_recorded_activity(self):
+        html = self.render_turn([{"type": "userMessage", "content": [PRIVATE]}])
+        self.assertIn("No recorded command or file-change items.", html)
+        self.assertNotIn(PRIVATE, html)
 
     def test_scope_checked_before_turn_access(self):
         for field, value in (("id", str(uuid4())), ("cwd", "/unrelated"), ("source", "exec"),

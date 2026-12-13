@@ -1,5 +1,6 @@
 """Render a private, offline snapshot of recorder evidence."""
 
+from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import datetime, timezone
 from html import escape
@@ -93,6 +94,54 @@ def reviews_html(report, sensitive):
     return "".join(cards)
 
 
+def _command_outcome(item):
+    status, code = item["status"], item["exit_code"]
+    if status == "failed" or (code is not None and code != 0):
+        return "failed"
+    if status in ("inProgress", "declined"):
+        return "incomplete"
+    if status == "completed" and code == 0:
+        return "succeeded"
+    return "unknown"
+
+
+def _count(number, noun):
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def _activity_summary(items):
+    if not items:
+        return "No recorded command or file-change items."
+    commands = Counter()
+    files = defaultdict(set)
+    other_changes = Counter()
+    file_statuses = {"failed": "failed", "declined": "declined", "inProgress": "incomplete"}
+    for item in items:
+        if item["item_type"] == "command_execution":
+            commands[_command_outcome(item)] += 1
+        elif item["status"] != "completed":
+            other_changes[file_statuses.get(item["status"], "with unknown status")] += 1
+        elif not item["changes"]:
+            detail = "with unknown details" if item["changes"] is None else "with no entries"
+            other_changes[detail] += 1
+        else:
+            # Count each turn-local alias once per operation, even across patches.
+            for change in item["changes"]:
+                kind = "move" if "move_to_alias" in change else change["kind"]
+                files[kind].add(change["file_alias"])
+
+    parts = [_count(sum(commands.values()), "command")]
+    for outcome in ("succeeded", "failed", "incomplete", "unknown"):
+        if commands[outcome]:
+            parts.append(f"{commands[outcome]} {outcome}")
+    actions = {"add": "added", "update": "updated", "delete": "deleted", "move": "moved"}
+    for kind, aliases in files.items():
+        parts.append(f"{_count(len(aliases), 'file')} {actions.get(kind, 'with unknown change type')}")
+    for detail, count in other_changes.items():
+        parts.append(f"{_count(count, 'file-change item')} {detail}")
+    return " · ".join(parts)
+
+
 def imported_html(turn):
     if not turn:
         return ""
@@ -114,10 +163,12 @@ def imported_html(turn):
         rows.append(f"<li>Item {item['ordinal']} · {label(item['item_type'])} · "
                     f"{label(item['status'] or 'unknown')} · {detail}</li>")
     return (f"<article><h3>Codex-reported activity</h3>"
-            f"<p>Codex {safe(turn['cli_version'])} · Session {turn['session_alias']} · Turn {turn['position']} · "
-            f"Reported status {label(turn['reported_status'] or 'unknown')} · "
+            f"<p><strong>{escape(_activity_summary(turn['items']))}</strong></p>"
+            f'<p class="muted">Codex {safe(turn["cli_version"])} · '
+            f"Session {turn['session_alias']} · Turn {turn['position']} · "
+            f"Turn status {label(turn['reported_status'] or 'unknown')} · "
             f"Imported {safe(turn['imported_at'])}</p>"
-            + ("<ul>" + "".join(rows) + "</ul>" if rows else "<p>No recorded command or file-change items.</p>")
+            + ("<ul>" + "".join(rows) + "</ul>" if rows else "")
             + "</article>")
 
 
@@ -150,7 +201,7 @@ def panel(run, report, current, head, sensitive, index):
 <div class="comparison"><article><h3>Approved request</h3>{request_html}</article>
 <article><h3>Committed changes</h3>{patch_html(report['diff'])}</article></div>
 <div class="comparison"><article><h3>Applicable verification at export</h3>
-<p class="muted">Scope is the selected target commit, using the current check definition and committed input.</p>
+<p class="muted">Independent checks apply to the selected target commit, using the current check definition and committed input.</p>
 <p><strong>Software behavior</strong> {badge(current['status'])} · {label(current['reason'])}{applicable}</p>
 <p><strong>File integrity</strong> · {integrity}</p></article>
 <article><h3>Human review</h3>{reviews_html(report, sensitive)}</article></div>
