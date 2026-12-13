@@ -1,0 +1,36 @@
+{
+  "checks": {
+    "checkout": "passed",
+    "generate": "passed",
+    "privacy": "passed",
+    "regression": "passed",
+    "resolve": "passed",
+    "tamper": "passed",
+    "verify": "passed"
+  },
+  "cleanup": "passed",
+  "manifest_sha256": "35e4dbf6d536f6e3696890c8e516309eda8bb6874900688ba4600eb3da21ed30",
+  "outcome": "passed",
+  "python": "3.10.12",
+  "revision": "443800dca8c1dfe8ef01076eedb7dc7743b4d178",
+  "started_utc": "2026-12-13T15:19:19.328370+00:00",
+  "tests": {
+    "counts": {
+      "discovered": 77,
+      "errors": 0,
+      "expected_failures": 0,
+      "failures": 0,
+      "passed": 77,
+      "privacy_failed": 0,
+      "privacy_passed": 4,
+      "privacy_required": 4,
+      "run": 77,
+      "skipped": 0,
+      "unexpected_successes": 0
+    },
+    "definition_sha256": "24541acc116d9e752d6fc2c32fae0e3367397e09a301c7ffd842931e227bd0b1",
+    "exit_code": 0
+  },
+  "timed_out": false,
+  "verifier_sha256": "f053684ac0eb76c85dc59ce4ccb36177763230cbcdd50f1d9259ec525cc3feff"
+}

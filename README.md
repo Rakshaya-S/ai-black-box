@@ -22,6 +22,47 @@ The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` befor
 - [December 13 project dogfood results and limits](evidence/build/dogfood.md)
 - [Original December 2 plan](docs/plan/mvp.md) and [historical validation criteria](docs/research/day-03-validation-report.md)
 
+## Verify a release revision
+
+From the project root on Linux with Python 3.10, Bash and Git, select a
+**trusted local commit**. For example, replay the Release Evidence Summary
+baseline and keep the JSON report outside the project.
+
+```sh
+report=$(mktemp) &&
+  python3 -I -B scripts/verify_release.py --revision 443800d >"$report"
+```
+
+The summary goes to stderr. Read the JSON with `cat "$report"` even on a
+nonzero exit. Each invocation is a separate attempt. The driver and unittest
+worker come from the invoking copy. **After committing the automation**, run
+these commands on the intended candidate to confirm both scripts match it
+and capture a fresh result.
+
+```sh
+candidate=$(git rev-parse --verify 'HEAD^{commit}') &&
+  git ls-files --error-unmatch scripts/verify_release.py scripts/release_suite.py &&
+  git diff --exit-code "$candidate" -- scripts/verify_release.py scripts/release_suite.py &&
+  report=$(mktemp) &&
+  python3 -I -B scripts/verify_release.py --revision "$candidate" >"$report"
+```
+
+The driver resolves the selector once, fetches just that commit into a
+temporary repository, checks detached HEAD and cleanliness, then runs fixed
+`unittest` discovery. It checks cleanliness again before generating a
+synthetic release pack. Four named privacy tests must pass. The demo opts
+into sharing synthetic content. The verifier checks the original pack and
+requires a specific digest mismatch after changing its disposable README.
+See the [workflow evidence and fingerprint definition](evidence/automate/release-verification.md).
+
+Exit 0 requires all checks and cleanup to pass. Exit 1 means a check failed
+or the revision was invalid. Exit 2 means incomplete evidence or CLI misuse.
+Handled interruptions exit 130. Review only trusted revisions because their
+tests and demo execute locally. The temporary checkout and reduced environment
+are **not a security sandbox**. A passing report covers
+repository regressions and synthetic fixtures only. The developer still
+decides whether to release.
+
 ## Import a personal interactive Codex session
 
 From the project root, use Bash in the authenticated personal Ubuntu environment with
