@@ -150,9 +150,82 @@ class ImportTests(unittest.TestCase):
         self.assertIn("No recorded command or file-change items.", html)
         self.assertNotIn(PRIVATE, html)
 
+    def test_interactive_sources_survive_replay_and_export(self):
+        expected = {}
+        peer = self.root / "peer"
+        with store.open_store(self.state) as db, patch.object(imp, "_installation", return_value=peer):
+            for source in ("cli", "vscode"):
+                session = str(uuid4())
+                self.meta["thread"].update(id=session, source=source, cliVersion="0.177.4")
+                self.write_peer(peer, {"result": {"data": [self.one], "nextCursor": None}})
+                first, = imp.import_session(db, session, self.project, "build")
+                repeat, = imp.import_session(db, session, self.project, "build")
+                self.assertEqual(repeat, {**first, "result": "unchanged"})
+                run = store.read_run(db, first["run_id"])
+                self.assertEqual(run["source"], "imported_interactive")
+                self.assertEqual(run["interactive_turn"]["session_source"], source)
+                expected[run["id"]] = source
+            dashboard.generate(db, self.root / "page")
+            pack.generate(db, self.root / "pack")
+            pack.verify(self.root / "pack")
+        data = json.loads((self.root / "pack/evidence.json").read_text())
+        runs = [entry["run"] for entry in data["runs"]]
+        self.assertEqual({r["id"]: r["interactive_turn"]["session_source"] for r in runs}, expected)
+        for path in (self.root / "page", self.root / "pack/dashboard.html"):
+            page = path.read_text()
+            self.assertEqual(page.count("Source CLI"), 1)
+            self.assertEqual(page.count("Source VS Code"), 1)
+            self.assertNotIn(PRIVATE, page)
+
+    def test_unsupported_or_missing_source_stops_before_turn_access(self):
+        thread = dict(self.meta["thread"])
+        del thread["source"]
+        thread["threadSource"] = "cli"  # Analytics metadata cannot authorize an import.
+        invalid = ("exec", "appServer", "unknown", "CLI", "vscode ", "", PRIVATE,
+                   {"subAgent": {}}, {"custom": "cli"}, ["vscode"], None, False)
+        for fields in [{}] + [{"source": value} for value in invalid]:
+            with self.subTest(fields=fields):
+                call = AsyncMock(return_value={"thread": {**thread, **fields}})
+                with self.assertRaisesRegex(imp.ImportFailure, "^expected an interactive CLI or VS Code thread$"):
+                    self.fetch(call)
+                call.assert_awaited_once_with("thread/read", {"threadId": self.session, "includeTurns": False})
+
+    def test_changed_session_source_cannot_rewrite_or_extend_history(self):
+        self.meta["thread"]["source"] = "vscode"
+        with store.open_store(self.state) as db:
+            first, = self.save(db, {**self.one, "status": "inProgress"})
+            original = store.read_run(db, first["run_id"])
+            self.meta["thread"]["source"] = "cli"
+            with self.assertRaisesRegex(imp.ImportFailure, "source conflicts"):
+                self.save(db, self.one, self.two)
+            self.assertEqual(store.read_run(db, first["run_id"]), original)
+            self.assertEqual(db.execute("SELECT count(*) FROM runs").fetchone()[0], 1)
+
+    def test_v6_session_keeps_evidence_and_requires_matching_cli_replay(self):
+        with store.open_store(self.state) as db:
+            first, = self.save(db, self.one)
+            original = store.read_run(db, first["run_id"])
+            # Reproduce v6, which checked for CLI but did not store the source.
+            db.execute("ALTER TABLE imported_sessions DROP COLUMN session_source")
+            db.execute("PRAGMA user_version = 6")
+        with store.open_store(self.state) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+            migrated = store.read_run(db, first["run_id"])
+            self.assertIsNone(migrated["interactive_turn"]["session_source"])
+            self.assertIn("Source Unknown", dashboard.imported_html(migrated["interactive_turn"]))
+            self.meta["thread"]["source"] = "vscode"
+            with self.assertRaisesRegex(imp.ImportFailure, "source conflicts"):
+                self.save(db, self.one)
+            self.meta["thread"]["source"] = "cli"
+            with self.assertRaisesRegex(imp.ImportFailure, "snapshot conflicts"):
+                self.save(db, {**self.one, "status": "failed"})
+            self.assertEqual(store.read_run(db, first["run_id"]), migrated)
+            repeat, = self.save(db, self.one)
+            self.assertEqual(repeat, {**first, "result": "unchanged"})
+            self.assertEqual(store.read_run(db, first["run_id"]), original)
+
     def test_scope_checked_before_turn_access(self):
-        for field, value in (("id", str(uuid4())), ("cwd", "/unrelated"), ("source", "exec"),
-                             ("source", {"subAgent": {}}), ("cliVersion", "0.177.5"),
+        for field, value in (("id", str(uuid4())), ("cwd", "/unrelated"), ("cliVersion", "0.177.5"),
                              ("cliVersion", "0.174.0-beta"), ("cliVersion", None), ("cliVersion", [])):
             with self.subTest(field=field):
                 meta = {**self.meta["thread"], field: value}

@@ -108,6 +108,10 @@ CREATE TABLE approved_requests (
 """
 
 
+# NULL preserves the absence of recorded source metadata in version 6.
+SESSION_SOURCE_COLUMN = "session_source TEXT CHECK(session_source IN ('cli', 'vscode'))"
+
+
 def _migrate_imports(db):
     # SQLite requires a table rebuild to widen the original CHECK constraints.
     db.execute("""CREATE TABLE runs_next (
@@ -119,8 +123,8 @@ def _migrate_imports(db):
     db.execute("INSERT INTO runs_next SELECT id, started_at, source, stage, state FROM runs")
     db.execute("DROP TABLE runs")
     db.execute("ALTER TABLE runs_next RENAME TO runs")
-    db.execute("""CREATE TABLE IF NOT EXISTS imported_sessions (
-        alias INTEGER PRIMARY KEY, lookup BLOB NOT NULL UNIQUE
+    db.execute(f"""CREATE TABLE IF NOT EXISTS imported_sessions (
+        alias INTEGER PRIMARY KEY, lookup BLOB NOT NULL UNIQUE, {SESSION_SOURCE_COLUMN}
     )""")
     db.execute("""CREATE TABLE IF NOT EXISTS imported_turns (
         run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id),
@@ -135,8 +139,9 @@ def _migrate_imports(db):
 
 
 def interactive_turn(db, run_id):
-    row = db.execute("SELECT session_alias, position, imported_at, reported_status, items, cli_version "
-                     "FROM imported_turns WHERE run_id = ?", (run_id,)).fetchone()
+    row = db.execute("SELECT session_alias, position, imported_at, reported_status, items, cli_version, "
+                     "session_source FROM imported_turns JOIN imported_sessions ON session_alias=alias "
+                     "WHERE run_id = ?", (run_id,)).fetchone()
     if row is None:
         return None
     turn = dict(row)
@@ -196,9 +201,12 @@ def open_store(directory):
                 version = 5
             if version == 5:
                 _migrate_imports(db)
-                db.execute("PRAGMA user_version = 6")
-            elif version != 6:
+            elif version == 6:
+                db.execute(f"ALTER TABLE imported_sessions ADD COLUMN {SESSION_SOURCE_COLUMN}")
+            elif version != 7:
                 raise ValueError("unsupported database version")
+            if version != 7:
+                db.execute("PRAGMA user_version = 7")
         db.execute("PRAGMA foreign_keys = ON")
         yield db
 

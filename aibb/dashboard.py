@@ -11,6 +11,8 @@ from pathlib import Path
 from . import behavior, change, revision, store, verification
 
 LABELS = {
+    "cli": "CLI",
+    "vscode": "VS Code",
     "inProgress": "In progress",
     "imported_interactive": "Imported interactive Codex session",
     "synthetic": "Synthetic",
@@ -165,6 +167,7 @@ def imported_html(turn):
     return (f"<article><h3>Codex-reported activity</h3>"
             f"<p><strong>{escape(_activity_summary(turn['items']))}</strong></p>"
             f'<p class="muted">Codex {safe(turn["cli_version"])} · '
+            f"Source {label(turn.get('session_source') or 'unknown')} · "
             f"Session {turn['session_alias']} · Turn {turn['position']} · "
             f"Turn status {label(turn['reported_status'] or 'unknown')} · "
             f"Imported {safe(turn['imported_at'])}</p>"

@@ -27,10 +27,19 @@ From the project root, use Bash in the authenticated personal Ubuntu environment
 `CODEX_HOME` set to `$HOME/.codex-personal`. The importer checks the Linux x64 npm
 installation and the interactive thread's recorded CLI version independently.
 Each must be exactly `0.174.0` or `0.177.4`. Evidence retains the thread's recorded
-version even when the installed version differs. The December 12 genuine fixture
-used 0.174.0. Coverage for 0.177.4 is limited to schema review and synthetic
-protocol tests pending a genuine import.
+version even when the installed version differs. The December 12 genuine CLI
+fixture used 0.174.0. A genuine 0.177.4 import with the source correction is pending.
 Use the UUID from the specific session you approve and its exact workspace directory.
+
+Before requesting turns, the importer checks the thread ID, project directory,
+recorded version and exact `source` value. Only `cli` and `vscode` are accepted.
+The run source stays `imported_interactive`. The dashboard labels the reported
+origin as CLI or VS Code. Both `show` and the portable pack's `evidence.json`
+include `interactive_turn.session_source`.
+
+Opening a version 6 store upgrades it to version 7. Older imports show an unknown
+source (`null`) until a successful CLI re-import confirms it. Version 6 accepted
+only CLI sessions. A conflicting source aborts the import without changing history.
 
 Run `python3 -B -m unittest -v tests.test_session_import` from the project root
 to verify the importer with synthetic inputs only.
@@ -63,15 +72,14 @@ The source is `imported_interactive`. Independent verification history stays emp
 until a revision is linked and a separate check is recorded.
 
 Each source turn receives its own recorder run. The stage is developer-supplied.
-The importer reads private stdio, checks the thread identity and directory before
-requesting full turns, and follows ascending pages. Only normalized command and
+The importer reads private stdio and follows ascending pages. Only normalized command and
 file-change items are saved. File aliases are local to a turn. Missing exit codes
 and start times remain unknown. Re-import can extend an incomplete turn. Conflicting
 history aborts the transaction. Imports have a two-minute read budget, an 8 MiB
 response limit and a 64 MiB session transfer limit. App Server needs normal personal
 runtime access for startup. A startup failure is returned to the caller.
 
-[December 12 fixture validation](evidence/build/session-import.md)
+[Fixture validation and source compatibility checks](evidence/build/session-import.md)
 
 ## Browser dashboard
 

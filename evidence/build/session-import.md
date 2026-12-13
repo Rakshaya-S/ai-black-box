@@ -122,3 +122,56 @@ It matched the value recorded above. The four files were `aibb/dashboard.py`,
 `tests/test_session_import.py`, `evidence/build/session-import.md` and
 `evidence/README.md`. Genuine Codex CLI 0.177.4 runtime verification and visual
 browser review of the turn summaries remain pending.
+
+## Interactive source compatibility · December 13, 2026
+
+**Genuine import blocked before turn retrieval.** The developer reported that
+the CLI-only check rejected the selected dogfood thread. In an earlier approved
+metadata-only lookup, the assistant matched the selected thread and project
+and observed source `vscode` and recorded version `0.177.4`. The
+[tagged protocol](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/src/protocol/v2/thread_data.rs#L30-L55)
+distinguishes CLI and VS Code origins. The developer approved those two sources.
+
+The importer now requires exactly `cli` or `vscode` before requesting turns.
+SQLite version 7 records the source once per session. Each imported turn exposes
+`session_source` in `show` and portable JSON, and both dashboards display it.
+Version 6 required CLI but omitted the field. Migration leaves it unknown until
+a matching CLI replay succeeds. A source conflict rolls back the transaction.
+
+The assistant ran the following checks on the uncommitted tree based on
+`36d874f98cd4564c07447af5be0dab761e6080da`. The application and test SHA-256
+using the December 12 command above was
+`6b5e4c3a985e04df443d413e989a4ac9f484890c5cd8d8999feb87594115ebae`.
+
+| Check | Observed result |
+|---|---|
+| `python3 -B -m unittest -q tests.test_session_import` | 23 passed in 1.347 seconds. |
+| `python3 -B -m unittest discover -q` | 65 passed in 30.293 seconds. |
+
+The assistant also used the baseline commit's store and importer in a temporary
+directory to create a version 6 database with two synthetic turns. After upgrade,
+all original run fields matched, both sources were initially unknown, and SQLite
+integrity, foreign keys and pack verification passed. CLI replay preserved both
+run IDs and returned `unchanged` for each. Fixture removal was confirmed.
+
+Synthetic protocol tests covered both sources through a disposable stdio peer,
+repeat imports, export and pack verification, early rejection of invalid sources,
+source conflicts and version 6 migration. Temporary fixtures used automatic
+cleanup. No genuine session was accessed during implementation.
+
+### Independent source compatibility verification · December 13, 2026
+
+The developer independently verified the working tree based on
+`36d874f98cd4564c07447af5be0dab761e6080da` and reported the following results.
+
+| Check | Developer-reported result |
+|---|---|
+| Focused importer suite (`tests.test_session_import`) | All 23 tests passed in 1.193 seconds. |
+| Full regression suite (unittest discovery) | All 65 tests passed in 25.873 seconds. |
+| `git diff --check` | Passed. |
+| Working tree | Exactly the nine expected files were modified. |
+
+The assistant recomputed the application and test fingerprint during final review.
+It matched the value above. The review found no blocking issues in the schema
+upgrade, source validation or replay handling. Genuine 0.177.4 runtime verification
+and visual browser review remain pending.

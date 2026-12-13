@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from .store import STAGES
 
 SUPPORTED_VERSIONS = ("0.174.0", "0.177.4")
+INTERACTIVE_SOURCES = ("cli", "vscode")
 PAGE_BYTES = 8 * 1024 * 1024
 TOTAL_BYTES = 64 * 1024 * 1024
 TERMINAL = ("completed", "failed", "interrupted")
@@ -116,7 +117,8 @@ async def read_turns(call, session_id, project):
     thread = _object(meta.get("thread"))
     _require(thread.get("id") == session_id and thread.get("cwd") == str(project),
              "thread ID or project directory mismatch")
-    _require(thread.get("source") == "cli", "expected an interactive CLI thread")
+    source = thread.get("source")
+    _require(source in INTERACTIVE_SOURCES, "expected an interactive CLI or VS Code thread")
     recorded_version = thread.get("cliVersion")
     _require(recorded_version in SUPPORTED_VERSIONS, "unsupported recorded CLI version")
     del meta, thread
@@ -127,6 +129,7 @@ async def read_turns(call, session_id, project):
         for raw in _array(page.get("data")):
             turn = _turn(raw, session_id, project)
             turn["cli_version"] = recorded_version
+            turn["session_source"] = source
             _require(turn["key"] not in seen, "repeated turn in paginated history")
             seen.add(turn["key"])
             turns.append(turn)
@@ -254,9 +257,18 @@ def _save_turns(db, session_id, stage, turns):
                                 "ON session_alias=alias WHERE lookup=?", (session_key,)).fetchone() is None,
                      "selected history lost previously imported turns")
             return summary
-        db.execute("INSERT INTO imported_sessions(lookup) VALUES (?) ON CONFLICT DO NOTHING",
-                   (session_key,))
-        alias, = db.execute("SELECT alias FROM imported_sessions WHERE lookup=?", (session_key,)).fetchone()
+        source = turns[0]["session_source"]
+        _require(source in INTERACTIVE_SOURCES and all(t["session_source"] == source for t in turns),
+                 "invalid interactive session source")
+        db.execute("INSERT INTO imported_sessions(lookup, session_source) VALUES (?, ?) "
+                   "ON CONFLICT(lookup) DO NOTHING", (session_key, source))
+        alias, previous = db.execute("SELECT alias, session_source FROM imported_sessions WHERE lookup=?",
+                                     (session_key,)).fetchone()
+        # Version 6 required "cli" but did not persist it. Confirm it on replay.
+        _require(source == (previous if previous is not None else "cli"),
+                 "session source conflicts with prior import")
+        if previous is None:
+            db.execute("UPDATE imported_sessions SET session_source=? WHERE alias=?", (source, alias))
         count, = db.execute("SELECT count(*) FROM imported_turns WHERE session_alias=?", (alias,)).fetchone()
         _require(count <= len(turns), "selected history lost previously imported turns")
         for position, turn in enumerate(turns, 1):
