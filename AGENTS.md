@@ -1,6 +1,6 @@
 # AI Black Box
 
-AI Black Box is a local-first recorder for a solo developer reviewing a Codex-assisted release. Start with the [Evidence Pack index](evidence/README.md) and [current MVP architecture and acceptance criteria](docs/plan/competition-mvp.md).
+AI Black Box is evolving from a local-first recorder into an evidence-driven release gate for a solo developer reviewing a Codex-assisted release. Start with the [Evidence Pack index](evidence/README.md) and [current MVP architecture and acceptance criteria](docs/plan/competition-mvp.md).
 
 ## Working in this repository
 
@@ -16,4 +16,10 @@ AI Black Box is a local-first recorder for a solo developer reviewing a Codex-as
 
 On December 13, 2026 the developer made interactive session import the primary competition MVP capture method, revising the [December 2 plan](docs/plan/mvp.md). Import only a thread the developer explicitly approves for the selected project. [Project dogfooding](evidence/build/dogfood.md) is developer-confirmed. Public disclosure review is pending. Automatic live capture remains unverified and is deferred until after the competition. The historical recovery harness can start a real model in live mode. Keep startup diagnosis deferred until authorized.
 
-Prioritize the Release Evidence Summary, release verification automation, lifecycle evidence and a runnable release. The Model & Reasoning Advisor is deferred. Feature freeze is December 19 and the internal submission target is December 26. Follow the developer's authorization for each stage.
+On December 14 the developer approved the [release gate plan](docs/plan/competition-mvp.md#release-gate). The [first foundation milestone](evidence/build/gate-foundation.md) covers exact candidate selection, checkout observations and policy validation. The complete check command, evaluator, fresh verifier integration and human approval enforcement require subsequent authorization. Preserve the existing recorder, manual import, dashboard, offline packs and exact-revision verification.
+
+Keep current checkout readiness separate from historical evidence. Require fresh repository verification for the exact trusted candidate. Never use synthetic fixture behavior as repository regression evidence or carry approval across a commit change. A passing gate means configured requirements were met. It cannot guarantee safety or authorize shipment.
+
+P0 covers the core gate, tests, runnable demo, final release and disclosure review. P1 covers a demonstrated reusable Codex skill, opt-in repository-local pre-push protection and a measured same-task reasoning effort comparison. P2 is a separately authorized Stop hook experiment capped at two hours. Consider assisted import only if feasible and time permits. Fully automatic capture and the Model & Reasoning Advisor remain deferred.
+
+Use documented developer self-evaluation and timed workflows. Independent external human validation is unavailable. Feature freeze is December 22, 2026. Internal submission target is December 26. Follow the developer's authorization for each stage.
