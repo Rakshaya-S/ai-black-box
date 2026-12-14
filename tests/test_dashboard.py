@@ -1,5 +1,7 @@
 """Offline dashboard export, sensitive content and real fixture history."""
 
+from base64 import b64encode
+from hashlib import sha256
 import os
 from pathlib import Path
 import subprocess
@@ -81,6 +83,29 @@ class DashboardTests(unittest.TestCase):
             self.assertIn('class="remove">-    return max(0, value)', runs[2])
             self.assertIn('class="add">+    if value &gt; 100:', runs[2])
             self.assertNotIn("dirty worktree content", page)
+
+    def test_offline_timeline_script_matches_content_security_policy(self):
+        page = dashboard.render_snapshot([])
+        script = page.split("<script>")[1].split("</script>")[0]
+        digest = b64encode(sha256(script.encode()).digest()).decode()
+        self.assertIn(f"script-src 'sha256-{digest}'", page)
+        self.assertIn("default-src 'none'", page)
+        self.assertNotIn("Release Evidence Summary", page)
+        self.assertIn("Development timeline", page)
+        self.assertNotIn("https://", page)
+
+    def test_redacted_demo_keeps_decision_without_private_fields(self):
+        with TemporaryDirectory() as temp:
+            result = subprocess.run(
+                ["bash", "scripts/dashboard-demo.sh", "--release", "--redacted"],
+                capture_output=True, text=True, env={**os.environ, "TMPDIR": temp}, check=True,
+            )
+            page = Path(result.stdout.strip()).read_text()
+            for text in ("Clamp the value", "clamp.py", "Synthetic fixture reviewed.", "return max("):
+                self.assertNotIn(text, page)
+            for text in ("Request text omitted", "Diff omitted", "Reason omitted", "Changes requested",
+                         "failed behavior test", "Current integrity is unconfirmed"):
+                self.assertIn(text, page)
 
     def test_empty_database(self):
         with TemporaryDirectory() as temp:

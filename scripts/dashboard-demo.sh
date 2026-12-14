@@ -7,8 +7,15 @@ if [[ ${1:-} == --release ]]; then
   release=(--release-base HEAD~2 --release-target HEAD~1)
   shift
 fi
+dashboard_flags=(--include-sensitive)
+pack_flags=(--approve-sensitive-sharing)
+if [[ ${1:-} == --redacted ]]; then
+  dashboard_flags=()
+  pack_flags=()
+  shift
+fi
 if [[ $# -gt 0 && ( $# -ne 1 || $1 != --pack ) ]]; then
-  printf 'Usage: bash scripts/dashboard-demo.sh [--release] [--pack]\n' >&2
+  printf 'Usage: bash scripts/dashboard-demo.sh [--release] [--redacted] [--pack]\n' >&2
   exit 2
 fi
 fixture=$(mktemp -d)
@@ -53,9 +60,9 @@ done
 printf 'dirty worktree content\n' > "$repo/clamp.py"
 output=$(mktemp -d)
 if [[ ${1:-} == --pack ]]; then
-  app export-pack "${release[@]}" --repo "$repo" --approve-sensitive-sharing --output "$output/evidence-pack"
+  app export-pack "${release[@]}" --repo "$repo" "${pack_flags[@]}" --output "$output/evidence-pack"
 else
-  app dashboard "${release[@]}" --repo "$repo" --include-sensitive --output "$output/dashboard.html"
+  app dashboard "${release[@]}" --repo "$repo" "${dashboard_flags[@]}" --output "$output/dashboard.html"
 fi || {
   rmdir -- "$output"
   exit 1

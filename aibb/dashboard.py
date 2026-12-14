@@ -41,7 +41,12 @@ def code(value):
 
 def patch_html(diff):
     if diff["status"] != "available":
-        return f'<p class="muted">{label(diff["status"])}</p>'
+        messages = {
+            "omitted": "Revisions linked. Diff omitted for privacy.",
+            "no_association": "No revision pair linked. Committed changes are unknown.",
+            "unavailable": "The committed diff could not be read at export.",
+        }
+        return f'<p class="muted">{messages[diff["status"]]}</p>'
     if not diff["patch"]:
         return '<p class="muted">No committed changes.</p>'
     lines = []
@@ -57,7 +62,16 @@ def patch_html(diff):
         elif in_hunk and line.startswith("-"):
             style = "remove"
         lines.append(f'<span class="{style}">{safe(line)}</span>')
-    return '<pre class="patch" tabindex="0">' + "\n".join(lines) + "</pre>"
+    files = []
+    for item in diff["files"]:
+        counts = ("Binary" if item["additions"] is None else
+                  f'<span class="plus">+{item["additions"]}</span> <span class="minus">−{item["deletions"]}</span>')
+        files.append(f'<li>{code(item["path"])} <span>{counts}</span></li>')
+    inventory = '<ul class="files">' + "".join(files) + "</ul>"
+    if len(files) > 3:
+        inventory = f'<details><summary>{len(files)} files changed</summary>{inventory}</details>'
+    return (inventory + '<details class="entry"><summary>View committed diff</summary>'
+            '<pre class="patch" tabindex="0">' + "\n".join(lines) + "</pre></details>")
 
 
 def attempts_html(attempts):
@@ -68,9 +82,9 @@ def attempts_html(attempts):
         started = safe(attempt["started_at"])
         finished = safe(attempt["finished_at"] or "Unknown")
         cards.append(f"""
-<details open class="entry"><summary>{label(attempt['check_name'])}
+<details class="entry"><summary>{'File integrity' if attempt['check_name'] == verification.CHECK else 'Software behavior'}
 {badge(attempt['outcome'])} <small>{label(attempt['reason'])}</small></summary>
-<dl><dt>Tested revision</dt><dd>{code(attempt['target_commit'])}</dd>
+<dl><dt>Check</dt><dd>{code(attempt['check_name'])}</dd><dt>Tested revision</dt><dd>{code(attempt['target_commit'])}</dd>
 <dt>Attempt</dt><dd>{code(attempt['id'])}</dd>
 <dt>Definition SHA-256</dt><dd>{code(attempt['definition_sha256'])}</dd>
 <dt>Input SHA-256</dt><dd>{code(attempt['input_sha256'] or 'Unknown')}</dd>
@@ -88,7 +102,7 @@ def reviews_html(report, sensitive):
         cited = ", ".join(entry["attempt_ids"]) or "None"
         reason = safe(entry["reason"]) if sensitive else "Reason omitted from this export."
         cards.append(f"""
-<details open class="entry"><summary>{badge(entry['decision'])} {label(entry['source'])}
+<details class="entry"><summary>{badge(entry['decision'])} {label(entry['source'])}
 <small>{association}</small></summary><p class="excerpt">{reason}</p>
 <dl><dt>Recorded</dt><dd>{safe(entry['recorded_at'])}</dd>
 <dt>Review ID</dt><dd>{code(entry['id'])}</dd>
@@ -164,15 +178,59 @@ def imported_html(turn):
             detail = ", ".join(changes) or "No file entries"
         rows.append(f"<li>Item {item['ordinal']} · {label(item['item_type'])} · "
                     f"{label(item['status'] or 'unknown')} · {detail}</li>")
-    return (f"<article><h3>Codex-reported activity</h3>"
+    return ('<article><h3>Codex-reported activity</h3>'
+            f'<p>Turn status {label(turn["reported_status"] or "unknown")}</p>'
             f"<p><strong>{escape(_activity_summary(turn['items']))}</strong></p>"
+            '<p class="muted">Reported operations do not establish committed changes or test results.</p>'
+            f'<details class="entry"><summary>Activity details ({_count(len(rows), "item")})</summary>'
             f'<p class="muted">Codex {safe(turn["cli_version"])} · '
             f"Source {label(turn.get('session_source') or 'unknown')} · "
             f"Session {turn['session_alias']} · Turn {turn['position']} · "
-            f"Turn status {label(turn['reported_status'] or 'unknown')} · "
             f"Imported {safe(turn['imported_at'])}</p>"
             + ("<ul>" + "".join(rows) + "</ul>" if rows else "")
-            + "</article>")
+            + "</details></article>")
+
+
+REASONS = {
+    "no_attempt": "No behavior check recorded in this scope.",
+    "definition_changed": "The test definition changed.",
+    "revision_or_definition_changed": "The revision or test definition differs.",
+    "input_changed": "The committed test input changed.",
+    "input_unavailable": "The committed input could not be read.",
+    "attempt_input_unavailable": "The attempt lacks an input fingerprint.",
+    "input_not_reviewed": "This input is outside the reviewed fixtures.",
+    "repository_not_supplied": "No repository was supplied at export.",
+    "no_associated_revision": "No revision is linked to this run.",
+    "runner_error": "The test runner encountered an error.",
+    "pending": "No completed result was recorded.",
+    "signal": "A signal stopped the check.",
+    "timeout": "The check timed out.",
+    "zero_tests": "No tests ran.",
+    "interrupted": "The check was interrupted.",
+    "assertion_failed": "The test result differed from the expected behavior.",
+    "behavior_matched": "The reviewed fixture met the test expectations.",
+}
+
+
+def explanation(reason):
+    return REASONS.get(reason, label(reason))
+
+
+def revision_html(pair):
+    base, target = pair["base_commit"], pair["target_commit"]
+    width = 9
+    while base != target and base[:width] == target[:width]:
+        width += 1
+    return f"""<details class="revision"><summary>Base {code(base[:width])} → Target {code(target[:width])}</summary>
+<dl><dt>Full base</dt><dd>{code(base)}</dd><dt>Full target</dt><dd>{code(target)}</dd></dl></details>"""
+
+
+def request_html(request, sensitive):
+    if not request:
+        return '<p class="muted">No approved request recorded.</p>'
+    if not sensitive:
+        return '<p>Approved request recorded. Text omitted for privacy.</p>'
+    return f'<pre class="excerpt">{safe(request["excerpt"])}</pre>'
 
 
 def panel(run, report, current, head, sensitive, index):
@@ -182,84 +240,104 @@ def panel(run, report, current, head, sensitive, index):
         context = ("Target matches export-time HEAD" if target == head else
                    "Historical revision · HEAD had advanced or differed" if head else
                    "Recorded revision" if head is None else "Repository HEAD unavailable")
-        revisions = f'<dl><dt>Base</dt><dd>{code(pair["base_commit"])}</dd><dt>Target</dt><dd>{code(target)}</dd></dl>'
+        revisions = revision_html(pair)
     else:
         context, revisions = "Missing Git revision association", ""
-    request = report["request"]
-    if request:
-        excerpt = safe(request["excerpt"]) if sensitive else "Excerpt omitted from this export."
-        request_html = f'{badge(request["source"])}<pre class="excerpt">{excerpt}</pre>'
-    else:
-        request_html = '<p class="muted">Missing · no approved request recorded.</p>'
-    integrity = ("Unverified here · rerun verify-test with the original path and expected digest."
-                 if any(a["check_name"] == verification.CHECK for a in report["verification_history"])
+    history = report["verification_history"]
+    history_html = attempts_html(history)
+    if history:
+        counts = Counter(a["outcome"] for a in history)
+        interrupted = sum(a["reason"] == "interrupted" for a in history)
+        totals = " · ".join(f"{n} {label(status)}" for status, n in counts.items())
+        if interrupted:
+            totals += f" (including {interrupted} interrupted)"
+        history_html = f'<details class="entry"><summary>{totals}</summary>{history_html}</details>'
+    integrity = ("Historical only. Use verify-test with the original path and expected digest."
+                 if any(a["check_name"] == verification.CHECK for a in history)
                  else "No file integrity attempt recorded for this run.")
-    applicable = (f' · {code(current["attempt_id"])}' if current.get("attempt_id") else "")
+    applicable = (f'<details><summary>Matching attempt</summary>{code(current["attempt_id"])}</details>'
+                  if current.get("attempt_id") else "")
     return f"""
 <section id="run-{index}" class="run" aria-label="Run {index}">
-<header class="run-header"><div><p class="eyebrow">RUN {index:02d} / {label(run['stage'])}</p>
-<h2>{context}</h2></div><div>{badge(run['source'])} {badge(run['state'])}</div></header>
-<p class="muted">{code(run['id'])} · {safe(run['started_at'] or 'Start time unknown')}</p>{revisions}
-{imported_html(run.get('interactive_turn'))}
-<div class="comparison"><article><h3>Approved request</h3>{request_html}</article>
+<header class="run-header"><h2>Run {index:02d} · {label(run['stage'])}</h2>
+<div>{badge(run['source'])} {badge(run['state'])}</div></header>
+{revisions}<details><summary>Run details</summary><p>{context}</p>
+<p>{code(run['id'])} · {safe(run['started_at'] or 'Start time unknown')}</p></details>
+<div class="comparison"><article><h3>Requested work</h3>{request_html(report['request'], sensitive)}
+{'<small>Developer-confirmed</small>' if report['request'] else ''}</article>
 <article><h3>Committed changes</h3>{patch_html(report['diff'])}</article></div>
-<div class="comparison"><article><h3>Applicable verification at export</h3>
-<p class="muted">Independent checks apply to the selected target commit, using the current check definition and committed input.</p>
-<p><strong>Software behavior</strong> {badge(current['status'])} · {label(current['reason'])}{applicable}</p>
-<p><strong>File integrity</strong> · {integrity}</p></article>
+<div class="comparison"><article><h3>Independent checks</h3>
+<p>Software behavior {badge(current['status'])}</p><p>{explanation(current['reason'])}</p>
+<small>Reviewed synthetic fixtures only · Target lookup across all runs</small>{applicable}
+<p class="entry"><strong>File integrity</strong> · {integrity}</p></article>
 <article><h3>Human review</h3>{reviews_html(report, sensitive)}</article></div>
-<article><h3>Recorded attempt history</h3>
-<p class="muted">Each outcome stays attached to its tested revision and definition.</p>
-{attempts_html(report['verification_history'])}</article></section>"""
+{imported_html(run.get('interactive_turn'))}
+<article><h3>Recorded attempts · {len(history)}</h3>
+<p class="muted">History for this run only. Each result belongs to its tested revision and definition.</p>
+{history_html}</article></section>"""
 
 
-def _release_attempt(attempt):
-    mismatch = attempt.get("mismatch")
-    detail = f" · {label(mismatch)}" if mismatch else ""
-    if attempt.get("superseded"):
-        detail += " · Superseded"
-    return (f"<p>{badge(attempt['relevance'])} {label(attempt['outcome'])} · "
-            f"{label(attempt['reason'])}{detail} · {code(attempt['id'])}</p>")
+def _file_outcomes(attempts):
+    """Count only the latest recorded outcome per definition, as marked by release assessment."""
+    return Counter(a["outcome"] for a in attempts if not a["superseded"])
 
 
 def _release_check(check, title):
     attempts = check["attempts"]
-    name = code(check["check_name"])
-    if check["check_name"] == behavior.CHECK:
-        name += " · Reviewed synthetic fixtures only"
-    result = f"<h3>{title} {badge(check['status'])}</h3><p>{name}</p>"
-    current = check.get("attempt_id")
-    other = []
+    rows = []
     for attempt in attempts:
-        if attempt["id"] == current or (not current and not attempt["superseded"]):
-            result += _release_attempt(attempt)
-        else:
-            other.append(_release_attempt(attempt))
-    if other:
-        result += (f'<details class="entry"><summary>Other attempts ({len(other)})</summary>'
-                   + "".join(other) + "</details>")
-    return f"<article>{result}</article>"
+        detail = " · Superseded" if attempt.get("superseded") else ""
+        if attempt["id"] == check.get("attempt_id"):
+            detail += " · Used for this assessment"
+        if attempt.get("mismatch"):
+            detail += " · " + explanation(attempt["mismatch"])
+        rows.append(f'<p class="entry">{badge(attempt["relevance"])} {label(attempt["outcome"])} · '
+                    f'{label(attempt["reason"])}{detail}</p><small>Tested revision {code(attempt["target_commit"])}'
+                    f'<br>Attempt {code(attempt["id"])}</small>')
+    if check["check_name"] == behavior.CHECK:
+        message = f'<p>{explanation(check["reason"])}</p><small>Reviewed synthetic fixtures only</small>'
+    elif attempts:
+        outcomes = _file_outcomes(attempts)
+        names = {"passed": "Digest matched", "failed": "Digest mismatch"}
+        counts = " · ".join(f'{names.get(key, label(key))} ({count})' for key, count in outcomes.items())
+        if outcomes == {"passed": 1}:
+            counts = "The file matched its expected fingerprint when checked."
+        message = f'<p>{counts}</p><small>Current integrity is unconfirmed.</small>'
+    else:
+        message = "<p>No committed file check recorded.</p>"
+    scope = ("An applicable result matches the selected target, test definition and committed input."
+             if check["check_name"] == behavior.CHECK else
+             "The summary shows the latest result for each distinct file check definition.")
+    details = (f'<details class="entry"><summary>Check details ({len(rows)})</summary>'
+               f'{code(check["check_name"])}<small>{scope}</small>{"".join(rows)}</details>')
+    return f'<article><h3>{title}</h3>{badge(check["status"])}{message}{details}</article>'
 
 
-def _release_review(review, total):
-    result = f"<h3>Human review {badge(review['status'])}</h3>"
-    if review["history"]:
-        latest = review["history"][-1]
-        result += (f"<p>Latest decision covers {len(latest['run_ids'])} of {_count(total, 'run')} · "
-                   f"{code(latest['id'])}</p><p>Cited attempts · "
-                   f"{code(', '.join(latest['attempt_ids']) or 'None')}</p>")
-        for key, title in (("superseded_attempt_ids", "Superseded"), ("missing_attempt_ids", "Missing")):
-            if review[key]:
-                result += f"<p>{title} · {code(', '.join(review[key]))}</p>"
-    return f"<article>{result}</article>"
+def _release_review(review, total, report):
+    result = f'<h3>Human review</h3>{badge(review["status"])}'
+    if not review["history"]:
+        return f"<article>{result}<p>No linked decision for this change.</p></article>"
+    latest = review["history"][-1]
+    result += f'<p>Covers {len(latest["run_ids"])} of {_count(total, "linked run")}.</p>'
+    if report:
+        reason = next(r["reason"] for r in report["reviews"] if r["id"] == latest["id"])
+        result += f'<details><summary>Reviewer’s reason</summary><p class="excerpt">{safe(reason)}</p></details>'
+    else:
+        result += "<small>Reason omitted for privacy.</small>"
+    if review["superseded_attempt_ids"]:
+        result += ('<p class="warning">Outdated citation. A later attempt or a change in test '
+                   'definition or input can invalidate the reference.</p>')
+    if review["missing_attempt_ids"] or not latest["attempt_ids"]:
+        result += '<p class="warning">Supporting attempts missing.</p>'
+    result += (f'<details class="entry"><summary>Review details</summary>Review {code(latest["id"])}'
+               f'<p>Cited attempts · {code(", ".join(latest["attempt_ids"]) or "None")}</p>')
+    for key, title in (("superseded_attempt_ids", "Superseded"), ("missing_attempt_ids", "Missing")):
+        if review[key]:
+            result += f"<p>{title} · {code(', '.join(review[key]))}</p>"
+    return f"<article>{result}</details></article>"
 
 
-def release_html(summary):
-    if summary is None:
-        return ""
-    total = len(summary["runs"])
-    counts = " · ".join(f"{label(key)} {count}" for group in ("by_source", "by_state")
-                        for key, count in sorted(summary[group].items()))
+def _linked_runs(summary):
     history = summary["review"]["history"]
     covered = set(history[-1]["run_ids"]) if history else set()
     links = []
@@ -270,35 +348,184 @@ def release_html(summary):
         activity = ""
         if "codex_activity" in run:
             activity = f"<br>Codex-reported · {safe(run['codex_activity'])}"
-        links.append(f'<p><a style="color:var(--accent)" href="#run-{index}">Run {index:02d}</a>'
+        links.append(f'<p><a href="#run-{index}">Run {index:02d}</a>'
                      f" · {label(run['source'])} · {label(run['state'])} · {request} · {coverage}{activity}</p>")
-    activity = (f'<details class="entry"><summary>Linked runs</summary>{"".join(links)}</details>'
-                if links else badge("missing"))
     prior = summary["prior"]
     comparison = ""
     if prior:
         rows = [f"<p>{code(a['check_name'])} · {label(a['outcome'])} · {label(a['reason'])} · "
                 f"{code(a['id'])}</p>" for a in prior["attempts"]]
         rows.extend(f"<p>Review · {label(r['decision'])} · {code(r['id'])}</p>" for r in prior["reviews"])
-        comparison = (f'<details class="entry"><summary>Explicit prior run {badge(prior["relevance"])}'
+        comparison = (f'<details class="entry"><summary>Previous revision {badge(prior["relevance"])}'
                       f' · {label(prior["reason"])}</summary><p>{code(prior["run_id"])}</p>'
-                      f'<p>{code(prior["base_commit"])} → {code(prior["target_commit"])}</p>'
-                      + "".join(rows) + "</details>")
-    gaps = "".join(f"<li>{safe(gap)}</li>" for gap in summary["gaps"])
+                      f'{revision_html(prior)}' + "".join(rows) + "</details>")
+    links_html = (f'<details class="linked"><summary>Linked runs ({len(links)})</summary>'
+                  f'{"".join(links)}</details>' if links else "")
+    return links_html + comparison
+
+
+# The exported gaps are prose. Keep unknown recommendations intact and in source order.
+def _action(gap):
+    if gap.startswith(("Missing activity.", "Investigate the recorded digest mismatch", "Resolve the rejection")):
+        return 0, gap
+    if gap.startswith(("Address requested changes", "Investigate failed runs", "Inspect interrupted")):
+        return 1, gap
+    if gap.startswith(("Supply the reviewed committed input", "Restore the committed input", "Refresh stale")):
+        return 1, gap
+    if gap.startswith("Missing file integrity evidence."):
+        return 2, "Check the intended committed file against its expected fingerprint using blob-sha256."
+    if gap.startswith("Missing behavior evidence."):
+        return 2, ("For project code, check the separate regression report for this target. "
+                   "Use the built-in behavior test only on reviewed synthetic fixtures.")
+    if gap.startswith("Prior evidence is stale."):
+        return 3, "The previous target differs. Confirm checks and review for this pair independently."
+    if gap.startswith("Review cites superseded"):
+        return 2, "Reassess the outdated review citations against the applicable checks."
+    return 3, gap
+
+
+def _release_requests(summary, reports):
+    runs = summary["runs"]
+    count = summary["approved_requests"]
+    if not runs:
+        return "<p>No linked runs. Request evidence is missing.</p>"
+    if not count:
+        return request_html(None, False)
+    coverage = f'<p>Approved requests recorded for {count} of {_count(len(runs), "linked run")}.</p>'
+    if not reports:
+        return coverage + "<small>Request text omitted for privacy.</small>"
+    excerpts = [f'<small>Run {run["timeline_index"]:02d} · Developer-confirmed</small>'
+                + request_html(report["request"], True)
+                for run, report in zip(runs, reports, strict=True) if report["request"]]
+    result = excerpts[0] + (coverage if count < len(runs) else "")
+    if count > 1:
+        result += (f'<details class="entry"><summary>More requests ({count - 1})</summary>'
+                   + "".join(excerpts[1:]) + "</details>")
+    return result
+
+
+def _overview(summary):
+    """Explain the assessed result without ranking or reclassifying attempts."""
+    if not summary["runs"]:
+        return "Evidence missing", "No runs are linked to this change. Other revisions cannot establish its results."
+
+    check = summary["behavior"]
+    status = check["status"]
+    review = summary["review"]
+    decision = review["status"]
+    heading = "Evidence to check"
+    if decision == "rejected":
+        heading = "Change rejected"
+    elif decision == "changes_requested":
+        heading = "Changes needed"
+    elif status == "failed":
+        heading = "Behavior test failed"
+    elif status == "passed":
+        heading = "Synthetic test passed"
+
+    findings = [{
+        "passed": "The synthetic behavior test passed for this revision.",
+        "failed": "The synthetic behavior test failed for this revision.",
+        "missing": "No behavior test is recorded for this change.",
+        "stale": "The recorded behavior test no longer applies.",
+        "incomplete": "The behavior test did not finish.",
+        "unverified": "The behavior result could not be verified.",
+        "historical": "Only past behavior results are available.",
+    }[status]]
+    prior = summary["prior"]
+    if prior and any(a["check_name"] == behavior.CHECK and a["outcome"] == "passed"
+                     for a in prior["attempts"]):
+        findings.append("The prior revision’s pass does not apply here.")
+    elif any(a["id"] != check.get("attempt_id") for a in check["attempts"]):
+        findings.append("Other recorded attempts do not determine this result.")
+    files = _file_outcomes(summary["integrity"]["attempts"])
+    if "failed" in files:
+        findings.append("A recorded file check found a mismatch.")
+    elif "incomplete" in files:
+        findings.append("A file check did not finish. Current integrity is unconfirmed.")
+    elif "unverified" in files:
+        findings.append("A file check could not verify the committed contents.")
+    elif "passed" in files:
+        findings.append("A separate file check matched the expected contents at the time.")
+    elif not files:
+        findings.append("No file check is recorded.")
+    else:
+        findings.append("Past file checks leave current integrity unconfirmed.")
+
+    if decision == "approved":
+        covered = len(review["history"][-1]["run_ids"])
+        findings.append(f'Approval covers {covered} of {_count(len(summary["runs"]), "linked run")}.')
+    else:
+        findings.append({
+            "missing": "No review is linked to this change.",
+            "changes_requested": "The reviewer requested changes.",
+            "rejected": "The reviewer rejected this change.",
+        }[decision])
+    return heading, " ".join(findings)
+
+
+def _recommendations(summary):
+    heading, overview = _overview(summary)
+    gaps = summary["gaps"]
+    action = None
+    if summary["behavior"]["status"] == "failed":
+        action = "Investigate the failed behavior test and fix the issue."
+        gaps = [g for g in gaps if not g.startswith("Investigate the behavioral failure")]
+        if summary["review"]["status"] == "changes_requested":
+            action += " Address the feedback, rerun the test and request another review."
+            gaps = [g for g in gaps if not g.startswith("Address requested changes")]
+        else:
+            action += " Rerun the test."
+    actions = sorted(map(_action, gaps), key=lambda item: item[0])
+    if action is None:
+        action = actions.pop(0)[1] if actions else "Review the separate repository regression results."
+    link = remaining = ""
+    if actions:
+        link = f'<a href="#gaps">{_count(len(actions), "more action")} ↓</a>'
+        items = "".join(f"<li>{safe(gap)}</li>" for _, gap in actions)
+        remaining = (f'<article id="gaps"><h3>Other evidence gaps and actions</h3>'
+                     f'<ol start="2">{items}</ol></article>')
+    lead = (f'<aside><div><strong>{safe(heading)}</strong><p>{safe(overview)}</p>'
+            f'<p><b>Next step</b> · {safe(action)}</p></div>{link}</aside>')
+    return lead, remaining
+
+
+def release_html(summary, *, entries=(), sensitive=False):
+    if summary is None:
+        return ""
+    runs = summary["runs"]
+    total = len(runs)
+    scope = ["Exact revision pair", _count(total, "linked run")]
+    for group in ("by_source", "by_state"):
+        scope.extend(f"{count} {label(key)}" for key, count in sorted(summary[group].items()))
+    scope.append(_count(summary["unrelated_runs"], "unrelated run") + " excluded")
+    linked = [entries[r["timeline_index"] - 1] for r in runs] if entries else []
+    # File aliases are turn-local. Only command counts can be combined across runs.
+    commands = [item for entry in linked
+                for item in entry["run"].get("interactive_turn", {}).get("items", [])
+                if item["item_type"] == "command_execution"]
+    activity = (f'<p class="muted">Codex-reported activity · {safe(_activity_summary(commands))}</p>'
+                if commands else "")
+    # Each linked report contains the same revision pair and its full review history.
+    reports = [entry["change_report"] for entry in linked] if sensitive else []
+    report = reports[0] if reports else None
+    requests = _release_requests(summary, reports)
+    changes = (patch_html(report["diff"] if report else {"status": "omitted"}) if runs else
+               "<p>No run linked to this pair. The diff is unavailable.</p>")
+    lead, remaining = _recommendations(summary)
     return f"""
-<section class="run" aria-label="Release Evidence Summary">
-<p class="eyebrow">SELECTED CHANGE</p><h2>Release Evidence Summary</h2>
-<dl><dt>Base</dt><dd>{code(summary['base_commit'])}</dd>
-<dt>Target</dt><dd>{code(summary['target_commit'])}</dd></dl>
-<div class="comparison"><article><h3>Linked activity · {_count(total, 'run')}</h3>
-<p>{counts}</p><p>Approved requests · {summary['approved_requests']} of {total}</p>
-<p class="muted">Unrelated runs excluded · {summary['unrelated_runs']}</p>{activity}</article>
-{_release_review(summary['review'], total)}</div>
-<div class="comparison">{_release_check(summary['integrity'], 'Committed-file integrity')}
-{_release_check(summary['behavior'], 'Software behavior')}</div>
-<article><h3>Evidence gaps and actions</h3><ol>{gaps}</ol>
-<p class="muted">{safe(summary['scope_note'])}</p>{comparison}</article>
-<p class="muted">Full timeline below. Per-run behavior lookups use the recorded target across all runs.</p>
+<section class="release" aria-label="Release Evidence Summary">
+<div class="run-header"><h2>Release Evidence Summary</h2>{revision_html(summary)}</div>
+<p class="muted">{' · '.join(scope)}</p>{activity}
+{lead}
+<div class="comparison"><article><h3>Requested work</h3>{requests}</article>
+<article><h3>Committed changes</h3>{changes}</article></div>
+<div class="findings">{_release_check(summary['behavior'], 'Software behavior')}
+{_release_check(summary['integrity'], 'File integrity')}
+{_release_review(summary['review'], total, report)}</div>
+<p class="note">Repository regression results are recorded separately. These findings do not guarantee release safety.</p>
+{remaining}
+<div class="sources">{_linked_runs(summary)}</div>
 </section>"""
 
 
@@ -355,7 +582,7 @@ def render_snapshot(entries, *, summary=None, sensitive=False, head=None, contex
         report = entry["change_report"]
         current = entry["behavior_applicability"]
         pair = report["revision"]
-        short = code(pair["target_commit"][:12]) if pair else "Revision missing"
+        short = code(pair["target_commit"][:9]) if pair else "Revision missing"
         timeline.append(f'<a href="#run-{index}"><strong>Run {index:02d}</strong>'
                         f'<span>{short}</span>{badge(run["state"])}</a>')
         panels.append(panel(run, report, current, head, sensitive, index))
@@ -364,16 +591,19 @@ def render_snapshot(entries, *, summary=None, sensitive=False, head=None, contex
               len({r["revision"]["target_commit"] for r in reports if r["revision"]}),
               sum(len(r["verification_history"]) for r in reports),
               len({review["id"] for r in reports for review in r["reviews"]}))
-    metrics = "".join(f"<div><strong>{count}</strong><span>{title}</span></div>"
+    metrics = "".join(f"<span><strong>{count}</strong> {title}</span>"
                       for count, title in zip(counts, ("Recorded runs", "Target revisions",
                                                       "Verification attempts", "Human reviews")))
     content = "".join(panels) or '<article><h2>No runs recorded</h2><p>Record a run to populate the timeline.</p></article>'
-    disclosure = "Sensitive excerpts, patches and review reasons included" if sensitive else "Sensitive content omitted"
+    disclosure = "Sensitive content included" if sensitive else "Sensitive content omitted"
     return TEMPLATE.read_text(encoding="utf-8").replace("<!-- SNAPSHOT -->", f"""
-<div class="snapshot">{disclosure} · {escape(context)}</div>
+<header class="top"><h1 class="brand"><span class="mark" aria-hidden="true">AI</span> AI Black Box</h1>
+<div class="snapshot">{disclosure} · <span>{escape(context)}</span></div></header>
+{release_html(summary, entries=entries, sensitive=sensitive)}<section class="history"><h2>Development timeline</h2>
+<p class="muted">All runs in this export. Behavior checks here can come from any run with the same target, even with a different base.</p>
 <div class="metrics">{metrics}</div>
-{release_html(summary)}<div class="workspace"><nav aria-label="Development timeline"><h2>Development timeline</h2>
-{''.join(timeline)}</nav><div class="panels">{content}</div></div>""")
+<div class="workspace"><nav aria-label="Development timeline">
+{''.join(timeline)}</nav><div class="panels">{content}</div></div></section>""")
 
 
 def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior_run=None):
@@ -387,7 +617,7 @@ def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior
     entries, summary = export_snapshot(db, repo=repo, sensitive=sensitive,
                                        release_pair=release_pair, prior_run=prior_run)
     page = render_snapshot(entries, sensitive=sensitive, head=head, summary=summary,
-                           context=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                           context=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
     try:
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:

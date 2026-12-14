@@ -155,8 +155,22 @@ Try the synthetic demo first. The middle revision has a recorded digest match,
 a failing behavior check and a request for changes. Expand the prior run to see
 the earlier approval. The final revision passed its own check.
 
+Start with **Next step**, then compare the approved request and committed
+changes. Read the three findings independently. Expand the revision pair for
+full commit IDs and the file list for the patch. The review details identify
+cited attempts. A citation can be outdated solely because the test definition
+changed. Open the development timeline to inspect individual runs, reported
+activity and attempt history.
+
+Compare the approved synthetic example with a default privacy export using
+`--redacted` on the demo script. Omitted text was excluded at export. Missing
+evidence has no matching record in the indicated scope. The HTML cannot reveal
+excluded content. The demo flag also works before `--pack`.
+[Dashboard redesign and synthetic checks](evidence/build/dashboard-ux.md)
+
 ```bash
 bash scripts/dashboard-demo.sh --release
+bash scripts/dashboard-demo.sh --release --redacted
 pack_path=$(bash scripts/dashboard-demo.sh --release --pack) &&
   python3 -B -m aibb verify-pack "$pack_path" &&
   printf 'Open %s/dashboard.html\n' "$pack_path"
