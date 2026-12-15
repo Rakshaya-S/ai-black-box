@@ -1,6 +1,6 @@
 # AI Black Box
 
-AI Black Box is a local-first recorder in development for tracing a Codex-assisted change from request to release. It connects developer-approved interactive session imports, Git revisions, verification attempts and human review in an offline Evidence Pack.
+AI Black Box is a local-first recorder and release gate for tracing a Codex-assisted change from request to release. It connects developer-approved interactive session imports, Git revisions, verification attempts and human review in an offline Evidence Pack.
 
 The primary capture method is explicit import of a selected personal Codex CLI or VS Code session. The CLI stores imported turns and labeled synthetic runs in an owner-only SQLite state directory. Automatic live-stream capture remains unverified and is deferred until after the competition.
 
@@ -24,47 +24,101 @@ The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` befor
 
 ## Check release prerequisites
 
-**Milestone 2 is preflight only.** A clean, approved candidate returns
-`incomplete` with `regression_pending` (exit 2). The gate cannot pass until
-fresh repository verification and policy approval checks are integrated.
-Running the standalone verifier below does not change that outcome.
+Run the gate from a **separately reviewed, trusted copy** of AI Black Box on
+Linux with Python 3.10, Git and Bash. Stay in that tool directory and pass the
+absolute path of the candidate checkout with `--repo`. Use a trusted interpreter,
+environment, home directory and Git configuration. Review the candidate code
+before running it. The verifier executes its tests and application locally.
+A temporary checkout isolates files from normal edits. It cannot contain
+hostile code running as your user.
 
-From the intended repository root, select the full base commit ID and an
-explicit target (full commit ID or literal `HEAD`). Use an existing private
-recorder store and a [version 1 policy](evidence/build/gate-foundation.md#implementation-decisions).
-Keep local policy files outside the checkout or inside ignored private state.
-Supply each selection once.
+### Enroll a policy and verification definition
+
+This is a separate developer decision. Use an existing private version 7
+rollback-journal store. Supply all fields of the [v1 policy](evidence/build/gate-foundation.md#implementation-decisions).
+Only the interactive link requirement is configurable. Keep the policy
+outside the checkout or in ignored private state.
+
+```bash
+read -r -p 'Absolute candidate checkout path> ' repo
+read -r -p 'Absolute recorder state directory> ' state
+read -r -p 'Absolute policy path> ' policy
+python3 -B - "$policy" <<'PY'
+from aibb.policy import load_policy
+import sys
+rules = load_policy(sys.argv[1])
+print("Enabled", *sorted(rules.requirements))
+print("Canonical SHA-256", rules.fingerprint)
+PY
+```
+
+Inspect the actual rules and compare the digest with your reviewed copy.
+Separately review the test suite, worker, driver, demo and pack checks at a
+known full commit in the selected repository. Only after accepting both
+inputs, enter the approved values explicitly.
+
+```bash
+read -r -p 'Approved policy SHA-256> ' digest
+read -r -p 'Full reviewed verification baseline ID> ' reviewed
+python3 -B -m aibb --state-dir "$state" enroll-policy --repo "$repo" \
+  --policy "$policy" --approve-policy-sha256 "$digest" --approve-revision "$reviewed"
+```
+
+Enrollment creates one private reference under `$HOME/.aibb-trust/` (directory
+0700, file 0600). It binds the policy and verifier hashes to the canonical
+checkout and database paths and local filesystem identities. No private paths
+are written to the reference. A second enrollment refuses to overwrite it.
+For an intentional rotation, identify the matching reference using the
+[filename calculation](aibb/trust.py), move it to a separate private archive,
+review the new requirements and explicitly enroll again. The check never
+creates, repairs or replaces a reference. Protect the trusted tool and home
+separately. A user able to rewrite these or the recorder database can also
+forge local evidence.
+
+The baseline pins the invoking driver, worker and demo to matching committed
+bytes. The definition covers interpreter version, flags, timeout, worker digest
+and committed modes and objects for scripts, tests, discovery hooks, Git
+attributes and the pack CLI and verifier. Updates to those inputs require
+renewed review and enrollment. Other application changes can reuse the same
+definition. Every new target still requires its own human approval.
+
+### Check a candidate
+
+The latest decision must approve the full base and target pair and cover all
+associated runs. Reassess missing or superseded citations. Citing attempts is
+optional. A required interactive link establishes recorded provenance only.
+Historical file checks and built-in synthetic behavior never satisfy repository
+regression. Keep the recorder store private. To use the default `.aibb` under
+the selected repository, omit `--state-dir` from both commands.
 
 ```bash
 read -r -p 'Full base commit ID> ' base
-read -r -p 'Target commit ID or HEAD> ' target
-read -r -p 'Policy file> ' policy
-python3 -B -m aibb check --base "$base" --target "$target" --policy "$policy"
+read -r -p 'Full target commit ID or HEAD> ' target
+python3 -B -m aibb --state-dir "$state" check --repo "$repo" \
+  --base "$base" --target "$target" --policy "$policy" --json
 ```
 
-Append `--json` for machine-readable findings. Use `--repo DIRECTORY` after
-`check` to select a different checkout. The default store for this command is
-`.aibb` under the selected repository. To override it, put
-`--state-dir DIRECTORY` **before** `check`. The gate never initializes or
-migrates storage. It reads the current private version 7 rollback-journal store.
-
-The latest human decision must approve the exact pair and cover all its
-associated runs. Reassess missing or superseded citations. Citing a test is
-optional. If required by policy, an interactive import must be linked to
-the same change. A link establishes provenance, without proving that the
-turn completed or its commands succeeded. Synthetic behavior and historical
-file integrity are reported separately from repository regression.
+Omit `--json` for human-readable output. The gate pins `HEAD` once and checks
+the current checkout and recorded evidence before launching the fixed verifier.
+Each eligible invocation runs fresh discovery and all four privacy checks
+on the full detached target, generates a disposable synthetic pack, verifies
+its manifest, requires the expected tamper rejection and confirms cleanup.
+The gate validates the returned report and rechecks inputs and approval.
+There is no cached pass, command option or supplied report.
 
 | Exit | Meaning |
 |---|---|
-| 130 | Interrupted |
-| 2 | Incomplete or unreliable evaluation |
-| 1 | Blocked by a known unmet requirement |
-| 0 | All requirements satisfied, reserved for completed verification |
+| 130 | INTERRUPTED · retry the complete check |
+| 2 | INCOMPLETE · missing, changed or unreliable inputs, timeout or inconclusive verification |
+| 1 | BLOCKED · known unmet requirement or confirmed check failure |
+| 0 | PASS · configured requirements satisfied at check time (`passed` in JSON) |
 
 The highest row present wins. A blocked preflight skips verification.
-A policy digest identifies the selected rules. It cannot prove authorization.
-See [gate evidence and limitations](evidence/build/gate-evaluator.md).
+The result is a point-in-time observation across separate Git, filesystem and
+SQLite reads. Even an unrelated recorder write may require a retry. Transient
+changes reversed between observations and edits after the last read may escape
+detection. A pass cannot guarantee correctness or authorize shipment.
+See [Milestone 3 evidence](evidence/build/gate-verification.md).
 
 ## Verify a release revision
 
@@ -97,7 +151,8 @@ temporary repository, checks detached HEAD and cleanliness, then runs fixed
 synthetic release pack. Four named privacy tests must pass. The demo opts
 into sharing synthetic content. The verifier checks the original pack and
 requires a specific digest mismatch after changing its disposable README.
-See the [workflow evidence and fingerprint definition](evidence/automate/release-verification.md).
+See the [original workflow evidence](evidence/automate/release-verification.md) and
+[updated verification definition](evidence/build/gate-verification.md).
 
 Exit 0 requires all checks and cleanup to pass. Exit 1 means a check failed
 or the revision was invalid. Exit 2 means incomplete evidence or CLI misuse.

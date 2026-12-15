@@ -72,19 +72,39 @@ def require_clean(work, env, oid):
         raise ValueError
 
 
-def regression(work, env, root, report):
+def definition_sha256(worker, tree):
+    """Pin fixed discovery, demo, pack checks and package discovery hooks by committed mode and blob."""
+    inputs = sha256()
+    for entry in tree.split(b"\0")[:-1]:
+        _, path = entry.split(b"\t", 1)
+        name = path.split(b"/")[-1]
+        if (path.startswith((b"tests/", b"scripts/"))
+                or name in (b"__init__.py", b".gitattributes")
+                or name.startswith(b"test") and name.endswith(b".py")
+                or path in (b"aibb/pack.py", b"aibb/cli.py", b"aibb/__main__.py")):
+            if not entry.startswith((b"100644 blob ", b"100755 blob ")):
+                raise ValueError
+            inputs.update(entry + b"\0")
+    definition = [FLAGS, sys.implementation.name, tuple(sys.version_info), TIMEOUT,
+                  sha256(worker).hexdigest(), inputs.hexdigest()]
+    return sha256(json.dumps(definition, separators=(",", ":")).encode()).hexdigest()
+
+
+def regression(work, env, root, report, expected_definition):
     test, checks = report["tests"], report["checks"]
     worker = WORKER.read_bytes()
-    inputs = git(work, env, "ls-files", "--stage", "-z", "--", "tests", "scripts", "test_*.py")
-    definition = [FLAGS, sys.implementation.name, tuple(sys.version_info), TIMEOUT,
-                  sha256(worker).hexdigest(), sha256(inputs).hexdigest()]
-    test["definition_sha256"] = sha256(json.dumps(definition, separators=(",", ":")).encode()).hexdigest()
+    tree = git(work, env, "ls-tree", "-rz", "HEAD")
+    test["definition_sha256"] = definition_sha256(worker, tree)
+    # The gate pins this before checkout. Check the bytes actually passed to Python.
+    if expected_definition is not None and test["definition_sha256"] != expected_definition:
+        raise ValueError
     result = root / "counts.json"
     code, _, _ = command([sys.executable, *FLAGS, worker, result], work, env,
                          timeout=TIMEOUT, test=test)
     try:
         counts = json.loads(result.read_bytes())
-        if any(type(counts[key]) is not int or counts[key] < 0 for key in COUNTS):
+        if (not isinstance(counts, dict) or set(counts) != set(COUNTS)
+                or any(type(counts[key]) is not int or counts[key] < 0 for key in COUNTS)):
             raise ValueError
         test["counts"] = {key: counts[key] for key in COUNTS}
     finally:
@@ -127,7 +147,7 @@ def generate_pack(work, env, root):
     return pack
 
 
-def run(repo, selector, root, report):
+def run(repo, selector, root, report, expected_definition):
     checks = report["checks"]
     env = dict(PATH=os.defpath, HOME=str(root), TMPDIR=str(root), LC_ALL="C.UTF-8",
                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_OPTIONAL_LOCKS="0",
@@ -148,7 +168,7 @@ def run(repo, selector, root, report):
     work.mkdir()
     checkout(repo, work, env, oid)
     checks["checkout"] = "passed"
-    regression(work, env, root, report)
+    regression(work, env, root, report, expected_definition)
     if checks["privacy"] != "passed":
         return
     pack = generate_pack(work, env, root)
@@ -163,13 +183,14 @@ def run(repo, selector, root, report):
     code, _, err = command(verify, work, env)
     if code != 1 or err.strip() != b"Pack verification failed: fingerprint mismatch: README.md":
         raise Failed
+    require_clean(work, env, oid)
     checks["tamper"] = "passed"
 
 
-def run_checks(repo, selector, root, report):
+def run_checks(repo, selector, root, report, expected_definition):
     checks = report["checks"]
     try:
-        run(repo, selector, root, report)
+        run(repo, selector, root, report, expected_definition)
     except KeyboardInterrupt:
         report["outcome"] = "interrupted"
     except Failed:
@@ -188,7 +209,7 @@ def run_checks(repo, selector, root, report):
     return False
 
 
-def verify(repo, selector):
+def verify(repo, selector, *, expected_definition=None):
     checks = dict.fromkeys(CHECKS, "not_run")
     report = dict(started_utc=datetime.now(timezone.utc).isoformat(), revision=None,
                   verifier_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -199,7 +220,7 @@ def verify(repo, selector):
         with TemporaryDirectory(prefix="aibb-verify-", dir="/tmp") as directory:
             root = Path(directory)
             report["cleanup"] = "incomplete"
-            completed = run_checks(repo, selector, root, report)
+            completed = run_checks(repo, selector, root, report, expected_definition)
         if not os.path.lexists(root):
             report["cleanup"] = "passed"
             if completed:

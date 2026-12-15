@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import signal
 import sqlite3
 import sys
 from pathlib import Path
@@ -15,9 +16,37 @@ class _CheckUsageError(Exception):
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
-        if self.prog == "aibb check":
-            raise _CheckUsageError
+        if self.prog in ("aibb check", "aibb enroll-policy"):
+            raise _CheckUsageError(self.prog)
         super().error(message)
+
+
+def _enrollment_usage():
+    print("Supply one policy, approved SHA-256 and reviewed commit. See aibb enroll-policy --help.",
+          file=sys.stderr)
+    return 2
+
+
+def _enroll(args):
+    from . import check, trust
+    repo = args.repo[0] if args.repo else Path(".")
+    try:
+        inputs = trust.enroll(repo, args.state_dir or repo / ".aibb", args.policy[0],
+                              args.approve_policy_sha256[0], args.approve_revision[0])
+    except KeyboardInterrupt:
+        print("Enrollment interrupted. Inspect the private reference before retrying.", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+        action = check.ACTIONS.get(str(exc), "Check the policy, reviewed commit and private storage.")
+        print("Enrollment incomplete. " + action, file=sys.stderr)
+        return 2
+    print("Enrolled policy " + args.approve_policy_sha256[0])
+    print("Verification definition " + inputs.definition_sha256)
+    return 0
+
+
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
 
 
 def _check(args, as_json):
@@ -29,8 +58,12 @@ def _check(args, as_json):
         result = report.result()
     else:
         repo = args.repo[0] if args.repo else Path(".")
-        result = check.evaluate(repo, args.state_dir or repo / ".aibb",
-                                args.base[0], args.target[0], args.policy[0])
+        previous = signal.signal(signal.SIGTERM, _interrupt)
+        try:
+            result = check.evaluate(repo, args.state_dir or repo / ".aibb",
+                                    args.base[0], args.target[0], args.policy[0])
+        finally:
+            signal.signal(signal.SIGTERM, previous)
     print(json.dumps(result, sort_keys=True) if as_json else check.render(result))
     return result["exit_code"]
 
@@ -40,7 +73,15 @@ def main(argv=None):
     parser.add_argument("--state-dir", type=Path, action="append",
                         help="private state directory (default: .aibb)")
     commands = parser.add_subparsers(dest="command", required=True)
-    gate = commands.add_parser("check", allow_abbrev=False, help="check release prerequisites")
+    gate = commands.add_parser("check", allow_abbrev=False, help="evaluate configured requirements with fresh verification")
+    enroll = commands.add_parser("enroll-policy", allow_abbrev=False,
+                                 help="pin reviewed policy and verification inputs outside the checkout")
+    enroll.add_argument("--repo", type=Path, action="append", help="intended Git worktree root")
+    enroll.add_argument("--policy", required=True, type=Path, action="append", help="reviewed v1 JSON policy")
+    enroll.add_argument("--approve-policy-sha256", required=True, action="append",
+                        help="explicitly approve this canonical policy SHA-256")
+    enroll.add_argument("--approve-revision", required=True, action="append",
+                        help="full reviewed commit ID supplying the verification definition")
     gate.add_argument("--repo", type=Path, action="append", help="Git worktree root (default: current directory)")
     gate.add_argument("--base", required=True, action="append", help="full base commit ID")
     gate.add_argument("--target", required=True, action="append", help="full target commit ID or HEAD")
@@ -120,10 +161,17 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
         args, extra = parser.parse_known_args(argv)
-    except _CheckUsageError:
+    except _CheckUsageError as exc:
+        if str(exc) == "aibb enroll-policy":
+            return _enrollment_usage()
         return _check(None, "--json" in argv)
     state_dirs = args.state_dir or []
     args.state_dir = state_dirs[-1] if state_dirs else None
+    if args.command == "enroll-policy":
+        selections = (state_dirs, args.repo or [], args.policy, args.approve_policy_sha256, args.approve_revision)
+        if extra or any(len(values) > 1 for values in selections):
+            return _enrollment_usage()
+        return _enroll(args)
     if args.command == "check":
         selections = (state_dirs, args.repo or [], args.base, args.target, args.policy)
         if extra or any(len(values) > 1 for values in selections):

@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -15,11 +16,12 @@ from aibb import behavior, change, check, gate, policy, review, revision, sessio
 PRIVATE = "PRIVATE_GATE_CANARY"
 
 
-class GateTests(unittest.TestCase):
+class GateFixture(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
         self.root = Path(stack.enter_context(TemporaryDirectory()))
+        stack.enter_context(patch.dict(os.environ, HOME=str(self.root)))
         self.repo = self.root / PRIVATE
         self.repo.mkdir()
         self.git("init", "-q", "--template=")
@@ -82,7 +84,9 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         return result.returncode, result.stdout
 
-    def test_production_never_passes_or_exposes_private_fields(self):
+
+class GateTests(GateFixture):
+    def test_unenrolled_production_never_passes_or_exposes_private_fields(self):
         self.write_policy(linked=True)
         run = self.link(interactive=True)
         change.record_request(self.db, run, PRIVATE.encode())
@@ -91,7 +95,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual((code, raw), self.cli("--json"))
         self.assertEqual(code, 2)
         result = json.loads(raw)
-        self.expect(result, 2, "regression_pending")
+        self.expect(result, 2, "reference_missing")
         self.assertEqual(result["candidate"]["target_commit"], self.target)
         self.assertEqual(result["evidence"]["human_review"], "approved")
         self.assertEqual(result["evidence"]["interactive_runs"], 1)
@@ -101,7 +105,7 @@ class GateTests(unittest.TestCase):
         code, human = self.cli()
         self.assertEqual(code, 2)
         self.assertIn("INCOMPLETE", human)
-        self.assertIn("regression_pending", human)
+        self.assertIn("reference_missing", human)
         for value in (run, decision, str(self.root)):
             self.assertNotIn(value, raw + human)
 
@@ -162,7 +166,7 @@ class GateTests(unittest.TestCase):
         with store.read_store(self.state) as db:
             with self.assertRaises(sqlite3.OperationalError):
                 db.execute("DELETE FROM reviews")
-        self.expect(self.evaluate(), 2, "regression_pending")
+        self.expect(self.evaluate(), 2, "reference_missing")
         self.assertEqual(before, snapshot())
 
     def test_disallow_wal_without_creating_sidecars(self):
@@ -187,7 +191,7 @@ class GateTests(unittest.TestCase):
         self.decide(run, "changes_requested")
         self.expect(self.evaluate(), 1, "review_changes_requested", "approval_superseded")
         self.decide(run)
-        self.expect(self.evaluate(), 2, "regression_pending")
+        self.expect(self.evaluate(), 2, "reference_missing")
         self.link()
         self.expect(self.evaluate(), 1, "review_partial")
 
@@ -241,7 +245,7 @@ class GateTests(unittest.TestCase):
         attempt = verification.check(self.db, run, self.repo, check_name=behavior.CHECK, execute=True)
         self.decide(run, attempts=[attempt["attempt_id"]])
         result = self.evaluate()
-        self.expect(result, 2, "regression_pending")
+        self.expect(result, 2, "reference_missing")
         self.assertEqual(result["evidence"]["file_integrity"], "historical")
         self.assertEqual(result["evidence"]["synthetic_behavior"], "passed")
         with patch.object(behavior, "PROGRAM", "changed"):
@@ -249,18 +253,22 @@ class GateTests(unittest.TestCase):
 
     def test_verification_boundary_requires_identity_and_consistency(self):
         self.decide(self.link())
-        digest = policy.load_policy(self.path).fingerprint
-        for response, status, codes in (
-            (check.Verification("passed", self.target, digest, True), 0, []),
-            (check.Verification("failed", self.target, digest, True), 1, ["regression_failed"]),
-            (check.Verification("passed", self.base, digest, True), 2, ["verification_incomplete"]),
-            (check.Verification("passed", self.target, None, True), 2, ["verification_incomplete"]),
-            (check.Verification("passed", self.target, "0" * 64, True), 2, ["verification_incomplete"]),
-            (check.Verification("passed", self.target, digest, False), 2, ["verification_incomplete"]),
-            (check.Verification("interrupted"), 130, ["interrupted"]),
-        ):
-            with self.subTest(response=response), patch.object(check, "_verify", return_value=response):
-                self.expect(self.evaluate(), status, *codes)
+        inputs = check.trust.Inputs("a" * 64, "b" * 64, ())
+        def verified(report, repo, trusted):
+            report.repository_regression = "passed"
+            report.verification = {"checks": dict.fromkeys(check.trust.verify_release.CHECKS, "passed"),
+                                   "definition_sha256": trusted.definition_sha256, "tests_run": 5,
+                                   "privacy_passed": 4, "cleanup": "passed"}
+
+        with patch.object(check.trust, "confirm", return_value=(inputs, ())), \
+                patch.object(check, "_verify", side_effect=verified):
+            self.expect(self.evaluate(), 0)
+            with patch.object(check, "_final"):
+                self.expect(self.evaluate(), 2, "verification_incomplete")
+            with patch.object(check.trust, "confirm", side_effect=[(inputs, ()), ValueError("reference_missing")]):
+                self.expect(self.evaluate(), 2, "reference_missing")
+            with patch.object(check.trust, "confirm", side_effect=[(inputs, ()), (inputs, (1,))]):
+                self.expect(self.evaluate(), 2, "reference_changed")
 
     def test_checkout_changed_after_selection(self):
         with patch.object(gate, "inspect_checkout", return_value=gate.Checkout(self.base, 0, 0, 0)):

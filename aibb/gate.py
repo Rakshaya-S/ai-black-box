@@ -1,4 +1,4 @@
-"""Candidate identity and read-only Git observations for a future release check."""
+"""Candidate identity and read-only Git observations for the release check."""
 
 from dataclasses import dataclass
 import os
@@ -141,13 +141,22 @@ def _index_stamp(git_dir):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _git_directory(root):
+    git_dir = Path(os.fsdecode(_git(root, "rev-parse", "--absolute-git-dir").removesuffix(b"\n")))
+    if not git_dir.is_absolute():
+        raise ValueError("invalid_git_directory")
+    return git_dir
+
+
+def index_stamp(repo):
+    return _index_stamp(_git_directory(_root(repo)))
+
+
 def inspect_checkout(repo):
     """Observe the current checkout independently of any historical evidence."""
     root = _root(repo)
     head = _head(root)
-    git_dir = Path(os.fsdecode(_git(root, "rev-parse", "--absolute-git-dir").removesuffix(b"\n")))
-    if not git_dir.is_absolute():
-        raise ValueError("invalid_git_directory")
+    git_dir = _git_directory(root)
     _check_operation(git_dir)
     stamp = _index_stamp(git_dir)
     if _git(root, "config", "--type=bool", "--default=false", "--get", "core.sparseCheckout") != b"false\n":

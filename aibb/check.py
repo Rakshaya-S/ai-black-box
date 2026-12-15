@@ -1,9 +1,14 @@
-"""Release preflight. Findings are ordered and contain only public, fixed text."""
+"""Point-in-time release evaluation. Findings are ordered and contain only public, fixed text."""
 
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+import re
 import sqlite3
+import subprocess
+import sys
 
-from . import gate, policy, release, review, store
+from . import gate, policy, release, review, store, trust
 
 
 # Only codes in this vocabulary can cross the CLI boundary, never exception text.
@@ -50,7 +55,21 @@ ACTIONS = {
     "review_partial": "Request review covering all runs linked to this pair.",
     "review_citation_missing": "Ask the reviewer to check the missing or unrelated citation.",
     "review_citation_superseded": "Reassess outdated citations against the applicable check definitions.",
-    "regression_pending": "Fresh repository verification is not integrated yet. Preflight alone cannot pass.",
+    "reference_missing": "Review the policy and verification inputs, then use enroll-policy separately.",
+    "reference_exists": "Review and archive the existing private reference before explicit re-enrollment.",
+    "reference_unsafe": "Check ownership, permissions, links and location of the private trust directory and file.",
+    "reference_mismatch": "Compare the approved policy, repository, database and verification definition.",
+    "reference_changed": "Inspect the changed private reference and retry with a stable enrollment.",
+    "policy_mismatch": "Compare the canonical policy digest with the reviewed SHA-256.",
+    "policy_changed": "Review the changed policy and repeat the complete check.",
+    "evidence_changed": "Reassess the current evidence and latest decision, then repeat the check.",
+    "verifier_untrusted": "Compare the reviewed driver, worker, demo and test inputs with the selected commit.",
+    "verification_timeout": "Investigate the timeout and rerun the complete verification.",
+    "verification_unavailable": "Check the local verification environment and retry.",
+    "privacy_failed": "Resolve the required privacy test failure and verify the resulting candidate.",
+    "pack_generation_failed": "Investigate synthetic release pack generation and retry.",
+    "pack_verification_failed": "Investigate the clean pack manifest verification failure.",
+    "tamper_rejection_failed": "Investigate why the modified pack did not produce the expected rejection.",
     "regression_failed": "Investigate the repository regression failure and verify the resulting candidate.",
     "verification_incomplete": "Repeat verification with the approved policy and unchanged candidate.",
     "interrupted": "The check was interrupted. Retry the complete check.",
@@ -66,6 +85,8 @@ class Report:
     policy_identity: str = "unconfirmed"
     evidence: dict | None = None
     repository_regression: str = "not_run"
+    verification: dict | None = None
+    final_consistency: str = "not_run"
     findings: list = field(default_factory=list)
 
     def add(self, code, severity="blocked"):
@@ -75,10 +96,15 @@ class Report:
         # A skipped verifier cannot turn an otherwise empty report into success.
         status = max((f["severity"] for f in self.findings), key=EXIT.get, default="passed")
         if status == "passed" and (self.repository_regression != "passed" or self.policy_identity != "approved"
-                                   or not all((self.candidate, self.checkout, self.policy_sha256, self.evidence))):
+                                   or self.final_consistency != "passed"
+                                   or not all((self.candidate, self.checkout, self.policy_sha256,
+                                               self.evidence, self.verification))):
             self.add("verification_incomplete", "incomplete")
             status = "incomplete"
-        return dict(schema_version=1, status=status, exit_code=EXIT[status], **asdict(self))
+        result = dict(schema_version=1, status=status, exit_code=EXIT[status], **asdict(self))
+        if status == "passed":
+            result["scope"] = "Configured requirements satisfied at check time. Release remains a human decision."
+        return result
 
 
 def _evidence(db, repo, candidate, requirements):
@@ -88,7 +114,7 @@ def _evidence(db, repo, candidate, requirements):
         FROM revision_associations a JOIN runs r ON r.id = a.run_id
         LEFT JOIN imported_turns t ON t.run_id = r.id
         LEFT JOIN imported_sessions s ON s.alias = t.session_alias
-        WHERE a.base_commit = ? AND a.target_commit = ?
+        WHERE a.base_commit = ? AND a.target_commit = ? ORDER BY r.id
     """, pair).fetchall()
     selected = {r["id"] for r in runs}
     interactive = 0
@@ -131,46 +157,112 @@ def _evidence(db, repo, candidate, requirements):
         if reviews["superseded_attempt_ids"]:
             codes.append("review_citation_superseded")
 
+    # Keep identities private and compare them even if the visible counts and decisions agree.
+    identity = (tuple(map(tuple, runs)), history, integrity, behavior)
     return dict(linked_runs=len(selected), interactive_runs=interactive,
                 interactive_required=required, human_review=decision,
-                file_integrity=integrity["status"], synthetic_behavior=behavior["status"]), codes
+                file_integrity=integrity["status"], synthetic_behavior=behavior["status"]), codes, identity
+
+
+def _validate(raw, target, inputs, started):
+    """Accept only a coherent terminal report from this invocation of the fixed driver."""
+    if (set(raw) != {"started_utc", "revision", "verifier_sha256", "python", "timed_out",
+                     "tests", "checks", "manifest_sha256", "cleanup", "outcome"}
+            or raw["revision"] != target or raw["verifier_sha256"] != inputs.verifier_sha256
+            or raw["python"] != sys.version.split()[0] or raw["timed_out"] is not False
+            or raw["cleanup"] != "passed" or raw["outcome"] not in ("passed", "failed")
+            or not started <= datetime.fromisoformat(raw["started_utc"]) <= datetime.now(timezone.utc)):
+        raise ValueError
+    tests = raw["tests"]
+    if (set(tests) != {"counts", "definition_sha256", "exit_code"}
+            or tests["definition_sha256"] != inputs.definition_sha256
+            or type(tests["exit_code"]) is not int):
+        raise ValueError
+    counts = tests["counts"]
+    if (set(counts) != set(trust.verify_release.COUNTS)
+            or any(type(n) is not int or n < 0 for n in counts.values())):
+        raise ValueError
+    failures = counts["failures"] + counts["errors"] + counts["unexpected_successes"]
+    privacy = counts["privacy_failed"]
+    if (not counts["discovered"] == counts["run"] == counts["passed"] + failures
+            or counts["skipped"] or counts["expected_failures"]
+            or tests["exit_code"] != int(bool(failures))
+            or counts["privacy_required"] != 4 or counts["privacy_passed"] + privacy != 4
+            or counts["privacy_passed"] > counts["passed"] or privacy > failures):
+        raise ValueError
+
+    checks = raw["checks"]
+    expected = dict.fromkeys(trust.verify_release.CHECKS, "passed")
+    reason = None
+    if failures:
+        expected.update(regression="failed", privacy="failed" if privacy else "passed",
+                        generate="not_run", verify="not_run", tamper="not_run")
+        reason = "privacy_failed" if privacy else "regression_failed"
+    elif raw["outcome"] == "failed":
+        for step, code in (("generate", "pack_generation_failed"), ("verify", "pack_verification_failed"),
+                           ("tamper", "tamper_rejection_failed")):
+            if reason:
+                expected[step] = "not_run"
+            elif checks[step] == "failed":
+                expected[step] = "failed"
+                reason = code
+    if checks != expected or (raw["outcome"] == "failed") != bool(reason):
+        raise ValueError
+    manifest = raw["manifest_sha256"]
+    if expected["verify"] == "passed":
+        if not re.fullmatch("[0-9a-f]{64}", manifest):
+            raise ValueError
+    elif manifest is not None:
+        raise ValueError
+    return reason
+
+
+def _verify(report, repo, inputs):
+    target = report.candidate.target_commit
+    started = datetime.now(timezone.utc)
+    report.repository_regression = "incomplete"
+    try:
+        # The driver fetches from inside its temporary checkout, including for --repo .
+        raw = trust.verify_release.verify(Path(repo).resolve(strict=True), target,
+                                          expected_definition=inputs.definition_sha256)
+        if isinstance(raw, dict) and raw.get("outcome") == "interrupted":
+            raise KeyboardInterrupt
+        if isinstance(raw, dict) and raw.get("timed_out") is True:
+            raise subprocess.TimeoutExpired("verification", 0)
+        reason = _validate(raw, target, inputs, started)
+    except subprocess.TimeoutExpired:
+        report.add("verification_timeout", "incomplete")
+    except (ValueError, TypeError, LookupError, AttributeError, OverflowError):
+        report.add("verification_incomplete", "incomplete")
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        report.add("verification_unavailable", "incomplete")
+    else:
+        # Copy only validated, bounded fields. No child output or arbitrary report data.
+        report.repository_regression = raw["checks"]["regression"]
+        report.verification = dict(verifier_sha256=inputs.verifier_sha256,
+                                   definition_sha256=inputs.definition_sha256,
+                                   tests_run=raw["tests"]["counts"]["run"],
+                                   privacy_passed=raw["tests"]["counts"]["privacy_passed"],
+                                   checks=raw["checks"], cleanup="passed",
+                                   manifest_sha256=raw["manifest_sha256"])
+        if reason:
+            report.add(reason)
 
 
 @dataclass(frozen=True)
-class Verification:
-    """Milestone 3 must bind fresh results and final consistency checks to this invocation."""
-    outcome: str
-    target: str | None = None
-    approved_policy_sha256: str | None = None
-    consistent: bool = False
-
-
-def _verify(repo, candidate, rules):
-    # No verifier or approved policy source yet. No command, report or override input.
-    return Verification("not_run")
-
-
-def _finish(report, verification):
-    if verification.outcome == "not_run":
-        report.add("regression_pending", "incomplete")
-    elif verification.outcome == "interrupted":
-        report.repository_regression = "interrupted"
-        report.add("interrupted", "interrupted")
-    elif (verification.target != report.candidate.target_commit or not verification.consistent
-          or verification.approved_policy_sha256 != report.policy_sha256
-          or verification.outcome not in ("passed", "failed")):
-        report.repository_regression = "incomplete"
-        report.add("verification_incomplete", "incomplete")
-    else:
-        report.policy_identity = "approved"
-        report.repository_regression = verification.outcome
-        if verification.outcome == "failed":
-            report.add("regression_failed")
+class Snapshot:
+    policy_file: tuple
+    index: tuple
+    database: tuple
+    evidence: tuple
+    inputs: trust.Inputs
+    reference: tuple
 
 
 def _preflight(report, repo, state_dir, base, target, policy_path):
     try:
         rules = policy.load_policy(policy_path)
+        policy_file = trust.stamp(policy_path)
         report.policy_sha256 = rules.fingerprint
     except ValueError as exc:
         code = str(exc)
@@ -180,6 +272,7 @@ def _preflight(report, repo, state_dir, base, target, policy_path):
 
     try:
         report.candidate = gate.select_candidate(repo, base, target)
+        index = gate.index_stamp(repo)
         report.checkout = gate.inspect_checkout(repo)
     except ValueError as exc:
         code = str(exc)
@@ -199,7 +292,8 @@ def _preflight(report, repo, state_dir, base, target, policy_path):
 
     try:
         with store.read_store(state_dir) as db:
-            report.evidence, codes = _evidence(db, repo, report.candidate, rules.requirements)
+            database = trust.stamp(Path(state_dir) / "evidence.sqlite3")
+            report.evidence, codes, identity = _evidence(db, repo, report.candidate, rules.requirements)
         for code in codes:
             report.add(code)
     except ValueError as exc:
@@ -208,21 +302,66 @@ def _preflight(report, repo, state_dir, base, target, policy_path):
     except (OSError, sqlite3.Error):
         report.add("store_unavailable", "incomplete")
 
-    if not report.findings:
-        _finish(report, _verify(repo, report.candidate, rules))
+    if report.findings:
+        return
+    try:
+        inputs, reference = trust.confirm(repo, state_dir, rules.fingerprint, report.candidate.target_commit)
+    except ValueError as exc:
+        report.add(str(exc) if str(exc) in ACTIONS else "reference_unsafe", "incomplete")
+        return
+    report.policy_identity = "approved"
+    return Snapshot(policy_file, index, database, identity, inputs, reference)
+
+
+def _final(report, before, repo, state_dir, policy_path):
+    # Resolve the original full IDs again. Never follow a moving HEAD to a new pair.
+    current = Report()
+    pair = report.candidate
+    after = _preflight(current, repo, state_dir, pair.base_commit, pair.target_commit, policy_path)
+    report.final_consistency = "incomplete"
+    report.policy_identity = current.policy_identity
+    report.checkout = current.checkout
+    report.evidence = current.evidence
+    for item in current.findings:
+        if item["code"] == "target_not_head":
+            report.add("head_changed", "incomplete")
+        else:
+            report.findings.append(item)
+    if current.policy_sha256 != report.policy_sha256 or (after and before.policy_file != after.policy_file):
+        report.add("policy_changed", "incomplete")
+    if not after:
+        return
+    if before.reference != after.reference:
+        report.add("reference_changed", "incomplete")
+    if before.inputs != after.inputs:
+        report.add("verifier_untrusted", "incomplete")
+    if before.database != after.database or before.evidence != after.evidence:
+        report.add("evidence_changed", "incomplete")
+    if before.index != after.index:
+        report.add("index_changed", "incomplete")
+    if before == after and pair == current.candidate:
+        report.final_consistency = "passed"
 
 
 def evaluate(repo, state_dir, base, target, policy_path):
     report = Report()
     try:
-        _preflight(report, repo, state_dir, base, target, policy_path)
+        before = _preflight(report, repo, state_dir, base, target, policy_path)
+        if before:
+            _verify(report, repo, before.inputs)
+            _final(report, before, repo, state_dir, policy_path)
     except KeyboardInterrupt:
+        if report.repository_regression == "incomplete":
+            report.repository_regression = "interrupted"
         report.add("interrupted", "interrupted")
+    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        report.add("verification_incomplete", "incomplete")
     return report.result()
 
 
 def render(result):
-    lines = [f"AI Black Box · Release check · {result['status'].upper()}"]
+    label = "PASS" if result["status"] == "passed" else result["status"].upper()
+    lines = [f"AI Black Box · Release check · {label}"]
     if result["candidate"]:
         pair = result["candidate"]
         lines.append(f"Candidate  {pair['base_commit']} → {pair['target_commit']}")
@@ -236,10 +375,16 @@ def render(result):
                      .format(**data) + f" ({requirement})")
         lines.append("File integrity  {file_integrity} · Synthetic behavior  {synthetic_behavior}".format(**data))
     lines.append("Repository regression  " + result["repository_regression"])
+    if result["verification"]:
+        data = result["verification"]
+        lines.append("Tests run  {tests_run} · Privacy passed  {privacy_passed} · Cleanup  {cleanup}".format(**data))
+        lines.append("Pack  generate={generate} verify={verify} tamper={tamper}".format(**data["checks"]))
+        lines.append("Definition  " + data["definition_sha256"])
+    lines.append("Final consistency  " + result["final_consistency"])
     if result["policy_sha256"]:
         lines.append("Policy approval  " + result["policy_identity"])
     for item in result["findings"]:
         lines.append(f"[{item['code']}] {item['action']}")
     if result["status"] == "passed":
-        lines.append("Configured requirements satisfied. Release remains a human decision.")
+        lines.append(result["scope"])
     return "\n".join(lines)
