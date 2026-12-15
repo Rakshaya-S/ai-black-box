@@ -9,11 +9,43 @@ from pathlib import Path
 from . import behavior, capture, change, dashboard, pack, review, revision, session_import, store, verification
 
 
+class _CheckUsageError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        if self.prog == "aibb check":
+            raise _CheckUsageError
+        super().error(message)
+
+
+def _check(args, as_json):
+    # Keep the existing recorder and standalone verifier independent of the gate.
+    from . import check
+    if args is None:
+        report = check.Report()
+        report.add("invalid_arguments", "incomplete")
+        result = report.result()
+    else:
+        repo = args.repo[0] if args.repo else Path(".")
+        result = check.evaluate(repo, args.state_dir or repo / ".aibb",
+                                args.base[0], args.target[0], args.policy[0])
+    print(json.dumps(result, sort_keys=True) if as_json else check.render(result))
+    return result["exit_code"]
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="aibb", description=__doc__)
-    parser.add_argument("--state-dir", type=Path, default=Path(".aibb"),
+    parser = _Parser(prog="aibb", description=__doc__)
+    parser.add_argument("--state-dir", type=Path, action="append",
                         help="private state directory (default: .aibb)")
     commands = parser.add_subparsers(dest="command", required=True)
+    gate = commands.add_parser("check", allow_abbrev=False, help="check release prerequisites")
+    gate.add_argument("--repo", type=Path, action="append", help="Git worktree root (default: current directory)")
+    gate.add_argument("--base", required=True, action="append", help="full base commit ID")
+    gate.add_argument("--target", required=True, action="append", help="full target commit ID or HEAD")
+    gate.add_argument("--policy", required=True, type=Path, action="append", help="explicit v1 JSON policy")
+    gate.add_argument("--json", action="store_true", help="emit structured findings")
     commands.add_parser("init", help="initialize or reopen the local database")
     start = commands.add_parser("start", help="create a synthetic run and print its ID")
     start.add_argument("--stage", choices=store.STAGES, required=True)
@@ -85,7 +117,22 @@ def main(argv=None):
     show = commands.add_parser("show", help="print the run and its ordered events as JSON")
     show.add_argument("run_id")
 
-    args = parser.parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    try:
+        args, extra = parser.parse_known_args(argv)
+    except _CheckUsageError:
+        return _check(None, "--json" in argv)
+    state_dirs = args.state_dir or []
+    args.state_dir = state_dirs[-1] if state_dirs else None
+    if args.command == "check":
+        selections = (state_dirs, args.repo or [], args.base, args.target, args.policy)
+        if extra or any(len(values) > 1 for values in selections):
+            return _check(None, args.json)
+        return _check(args, args.json)
+    if extra:
+        parser.error("unrecognized arguments: " + " ".join(extra))
+    if args.state_dir is None:
+        args.state_dir = Path(".aibb")
     if args.command == "change-report" and args.include_diff and args.repo is None:
         parser.error("--include-diff requires --repo")
     if args.command == "dashboard" and args.include_sensitive and args.repo is None:

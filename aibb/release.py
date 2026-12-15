@@ -153,6 +153,16 @@ def _gaps(summary):
         yield "Prior evidence is stale. Confirm checks and review independently on the selected pair."
 
 
+def classify(db, repo, pair, selected, history):
+    """Classify check attempts and linked reviews for a single exact pair."""
+    base, target = pair
+    attempts = _attempts(db, base, target)
+    integrity = _integrity([a for a in attempts if a["check_name"] == verification.CHECK])
+    checks = _behavior(repo, target, [a for a in attempts if a["check_name"] == behavior.CHECK])
+    reviews = _reviews(history, selected, integrity, checks)
+    return integrity, checks, reviews
+
+
 def assess(db, entries, repo, pair, prior_run):
     base, target = pair
     prior = _prior(entries, prior_run, target)
@@ -168,10 +178,7 @@ def assess(db, entries, repo, pair, prior_run):
         runs.append({"id": run["id"], "source": run["source"], "state": run["state"],
                      "timeline_index": index, "approved_request": report["request"] is not None})
 
-    attempts = _attempts(db, base, target)
-    integrity = _integrity([a for a in attempts if a["check_name"] == verification.CHECK])
-    checks = _behavior(repo, target, [a for a in attempts if a["check_name"] == behavior.CHECK])
-    reviews = _reviews(history, {r["id"] for r in runs}, integrity, checks)
+    integrity, checks, reviews = classify(db, repo, pair, {r["id"] for r in runs}, history)
     summary = {
         "base_commit": base, "target_commit": target, "runs": runs,
         "by_source": dict(Counter(r["source"] for r in runs)),

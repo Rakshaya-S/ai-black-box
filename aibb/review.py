@@ -51,21 +51,28 @@ def record(db, base, target, decision, reason, run_ids, attempt_ids):
     return review_id
 
 
+def history_for_pair(db, base, target, *, include_reason=False):
+    """Read exact-pair records and links within the caller's snapshot."""
+    fields = "*" if include_reason else "id, decision, source"
+    history = [dict(row) for row in db.execute(
+        f"SELECT {fields} FROM reviews WHERE base_commit = ? AND target_commit = ? ORDER BY rowid",
+        (base, target),
+    )]
+    for entry in history:
+        entry["run_ids"] = [row[0] for row in db.execute(
+            "SELECT run_id FROM review_runs WHERE review_id = ? ORDER BY rowid", (entry["id"],)
+        )]
+        entry["attempt_ids"] = [row[0] for row in db.execute(
+            "SELECT attempt_id FROM review_attempts WHERE review_id = ? ORDER BY rowid",
+            (entry["id"],),
+        )]
+    return history
+
+
 def status(db, base, target):
     with db:
         db.execute("BEGIN")
-        history = [dict(row) for row in db.execute(
-            "SELECT * FROM reviews WHERE base_commit = ? AND target_commit = ? ORDER BY rowid",
-            (base, target),
-        )]
-        for entry in history:
-            entry["run_ids"] = [row[0] for row in db.execute(
-                "SELECT run_id FROM review_runs WHERE review_id = ? ORDER BY rowid", (entry["id"],)
-            )]
-            entry["attempt_ids"] = [row[0] for row in db.execute(
-                "SELECT attempt_id FROM review_attempts WHERE review_id = ? ORDER BY rowid",
-                (entry["id"],),
-            )]
+        history = history_for_pair(db, base, target, include_reason=True)
         if history:
             state = "recorded"
         elif db.execute("SELECT 1 FROM reviews LIMIT 1").fetchone():

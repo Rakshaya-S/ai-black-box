@@ -156,6 +156,51 @@ def is_commit_oid(value):
 
 
 @contextmanager
+def read_store(directory):
+    """Read one existing recorder snapshot without initialization or migration."""
+    directory = Path(directory)
+    path = directory / "evidence.sqlite3"
+    try:
+        parent = directory.lstat()
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid() or parent.st_mode & 0o077:
+            raise ValueError("store_unsafe")
+        info = path.lstat()
+    except FileNotFoundError:
+        raise ValueError("store_missing") from None
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError("store_unsafe")
+    # SQLite can create shared-memory files even with mode=ro in WAL mode.
+    # Support the recorder's rollback-journal format only. Keep SQLite locking.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise ValueError("store_unsafe")
+        header = stream.read(20)
+    if not header.startswith(b"SQLite format 3\0") or len(header) != 20:
+        raise ValueError("store_invalid")
+    if header[18:20] != b"\x01\x01":
+        raise ValueError("store_unsupported")
+    uri = path.absolute().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA trusted_schema = OFF")
+        db.execute("PRAGMA query_only = ON")
+        db.execute("BEGIN")
+        if db.execute("PRAGMA user_version").fetchone()[0] != 7:
+            raise ValueError("store_unsupported")
+        if not os.path.samestat(info, path.lstat()):
+            raise ValueError("store_unsafe")
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        expected = {"runs", "events", "revision_associations", "test_attempts", "reviews",
+                    "review_runs", "review_attempts", "approved_requests", "imported_sessions",
+                    "imported_turns"}
+        if (not expected <= tables or db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok"
+                or db.execute("PRAGMA foreign_key_check").fetchone()):
+            raise ValueError("store_invalid")
+        yield db
+
+
+@contextmanager
 def open_store(directory):
     """Open recorder-owned state in a private directory and initialize it once."""
     directory = Path(directory)

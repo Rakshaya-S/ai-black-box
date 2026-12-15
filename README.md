@@ -22,6 +22,50 @@ The default store is `.aibb/evidence.sqlite3`. Use `--state-dir DIRECTORY` befor
 - [December 13 project dogfood results and limits](evidence/build/dogfood.md)
 - [Original December 2 plan](docs/plan/mvp.md) and [historical validation criteria](docs/research/day-03-validation-report.md)
 
+## Check release prerequisites
+
+**Milestone 2 is preflight only.** A clean, approved candidate returns
+`incomplete` with `regression_pending` (exit 2). The gate cannot pass until
+fresh repository verification and policy approval checks are integrated.
+Running the standalone verifier below does not change that outcome.
+
+From the intended repository root, select the full base commit ID and an
+explicit target (full commit ID or literal `HEAD`). Use an existing private
+recorder store and a [version 1 policy](evidence/build/gate-foundation.md#implementation-decisions).
+Keep local policy files outside the checkout or inside ignored private state.
+Supply each selection once.
+
+```bash
+read -r -p 'Full base commit ID> ' base
+read -r -p 'Target commit ID or HEAD> ' target
+read -r -p 'Policy file> ' policy
+python3 -B -m aibb check --base "$base" --target "$target" --policy "$policy"
+```
+
+Append `--json` for machine-readable findings. Use `--repo DIRECTORY` after
+`check` to select a different checkout. The default store for this command is
+`.aibb` under the selected repository. To override it, put
+`--state-dir DIRECTORY` **before** `check`. The gate never initializes or
+migrates storage. It reads the current private version 7 rollback-journal store.
+
+The latest human decision must approve the exact pair and cover all its
+associated runs. Reassess missing or superseded citations. Citing a test is
+optional. If required by policy, an interactive import must be linked to
+the same change. A link establishes provenance, without proving that the
+turn completed or its commands succeeded. Synthetic behavior and historical
+file integrity are reported separately from repository regression.
+
+| Exit | Meaning |
+|---|---|
+| 130 | Interrupted |
+| 2 | Incomplete or unreliable evaluation |
+| 1 | Blocked by a known unmet requirement |
+| 0 | All requirements satisfied, reserved for completed verification |
+
+The highest row present wins. A blocked preflight skips verification.
+A policy digest identifies the selected rules. It cannot prove authorization.
+See [gate evidence and limitations](evidence/build/gate-evaluator.md).
+
 ## Verify a release revision
 
 From the project root on Linux with Python 3.10, Bash and Git, select a
