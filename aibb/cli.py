@@ -131,6 +131,10 @@ def main(argv=None):
     for output_command in (page, export):
         output_command.add_argument("--release-base", help="base commit for the Release Evidence Summary")
         output_command.add_argument("--release-target", help="target commit for the Release Evidence Summary")
+        output_command.add_argument("--gate-report", type=Path, action="append",
+                                    help="user-supplied historical check --json result")
+        output_command.add_argument("--gate-policy", type=Path, action="append",
+                                    help="policy matching the historical result")
         output_command.add_argument("--prior-run", help="associated run at an explicitly related earlier target")
     verify = commands.add_parser("verify-pack", help="check a pack against its manifest")
     verify.add_argument("path", type=Path)
@@ -196,9 +200,13 @@ def main(argv=None):
         print("Pack files match the manifest. This verifies consistency, not authenticity.")
         return 0
     try:
-        release_pair = None
+        release_pair = gate_files = None
+        if args.command in ("dashboard", "export-pack") and (args.gate_report or args.gate_policy):
+            if len(args.gate_report or []) != 1 or len(args.gate_policy or []) != 1:
+                parser.error("supply one --gate-report and one --gate-policy together")
+            gate_files = (args.gate_report[0], args.gate_policy[0])
         if args.command in ("dashboard", "export-pack") and any(
-                value is not None for value in (args.release_base, args.release_target, args.prior_run)):
+                value is not None for value in (args.release_base, args.release_target, args.prior_run, gate_files)):
             if not (args.repo and args.release_base and args.release_target):
                 parser.error("release selection requires --repo, --release-base and --release-target")
             release_pair = revision.resolve_pair(args.repo, args.release_base, args.release_target)
@@ -233,12 +241,12 @@ def main(argv=None):
             elif args.command == "export-pack":
                 pack.generate(db, args.output, repo=args.repo,
                               sensitive=args.approve_sensitive_sharing,
-                              release_pair=release_pair, prior_run=args.prior_run)
+                              release_pair=release_pair, prior_run=args.prior_run, gate_files=gate_files)
                 print(args.output.resolve())
             elif args.command == "dashboard":
                 output = args.output or args.state_dir / "dashboard.html"
                 dashboard.generate(db, output, repo=args.repo, sensitive=args.include_sensitive,
-                                   release_pair=release_pair, prior_run=args.prior_run)
+                                   release_pair=release_pair, prior_run=args.prior_run, gate_files=gate_files)
                 print(output.resolve())
             elif args.command in ("run-test", "verify-test"):
                 result = verification.check(db, args.run_id, args.repo, args.input,

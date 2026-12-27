@@ -27,6 +27,9 @@ separate from the final competition submission Evidence Pack.
 Behavioral applicability is scoped to each recorded target and the check
 definition and committed inputs available at export. File integrity attempts
 remain historical. Recorder regression tests are tracked outside the run database.
+Optional release_summary.gate records a user-supplied historical result. Matching
+revisions and policy do not authenticate execution. Export does not evaluate
+current readiness. A future gate always requires a fresh check.
 
 ## Verify the files
 
@@ -46,9 +49,10 @@ def _json(data):
     return (json.dumps(data, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
-def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior_run=None):
+def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior_run=None, gate_files=None):
     entries, summary = dashboard.export_snapshot(
-        db, repo=repo, sensitive=sensitive, release_pair=release_pair, prior_run=prior_run)
+        db, repo=repo, sensitive=sensitive, release_pair=release_pair, prior_run=prior_run,
+        gate_files=gate_files)
 
     lifecycle = {}
     for stage in store.STAGES:

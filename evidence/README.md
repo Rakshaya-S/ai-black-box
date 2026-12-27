@@ -1,6 +1,24 @@
 # AI Black Box · Codex Evidence Pack index
 
-**Current scope · December 15, 2026.** The developer approved the [competition release gate plan](../docs/plan/competition-mvp.md#release-gate). The [foundation milestone](build/gate-foundation.md) passed 17 focused and 116 full working-tree tests. The developer accepted Milestone 1. [Milestone 2 preflight and CLI](build/gate-evaluator.md) passed 60 focused and 134 full tests. The developer accepted Milestone 2. [Milestone 3 fresh verification](build/gate-verification.md) integrates explicit enrollment, exact-target tests and final consistency. A disposable synthetic candidate passed the production gate. Developer verification and a real release decision remain pending. The developer accepted the [refined dashboard](build/dashboard-ux.md#final-focused-review--december-14-2026). Use timed developer workflows and document the absence of independent human validation. [Model and effort register](plan/model-decisions.md) · [Release verification workflow](automate/release-verification.md). Feature freeze is December 22. Internal submission is targeted for December 26.
+**December 26, 2026 · Functionality frozen by developer decision.** Start with the [eight-stage submission draft and Codex metadata inventory](submission.md). Internal target December 27. The developer supplied the form requirements on December 26. The official cutoff time and timezone remain unverified.
+
+M1–M3 accepted per the prior index. [M4](build/gate-demo.md) records setup confirmation. The [December 19 report](build/historical-gate.md) adds a developer-reported M4 PASS with 57 regression tests and four privacy checks. The intermediate walkthrough and original report are unavailable here. M4.1 passed 37 focused and 159 full working-tree tests after correction. Developer review and browser interaction checks remain pending. No M5 or M6 completion record was located.
+
+## Release checklist
+
+- Review the intended public files, Git history, author metadata and excerpts for disclosure. Exclude credentials, employer code, customer data, private sessions, local stores and unreviewed prompts. Confirm individual ownership and new-project eligibility.
+- Review M4.1 and include all intended files, including currently untracked code, tests, demo and evidence. Reconcile fingerprints after any further edits. Obtain explicit authorization before committing or publishing.
+- Verify the exact committed candidate from trusted tooling and record the test definition, results and developer decision. Preserve prior outcomes. Keep the final receipt outside the tested revision so recording it does not change the candidate.
+- Publish the approved history, source, tests and AGENTS.md on public GitHub. No remote is configured in this checkout. Verify anonymous access and the [quick start](../README.md#quick-start) from a fresh clone. Record the URL, full revision and actual results in the final upload. The form permits a runnable release instead of a hosted app.
+- Complete the single-file upload below. Optional PR reviews, scheduled tasks, skills and GitHub Actions are outside the freeze. The developer reports no explicit video requirement.
+
+## Single-file submission plan
+
+Use the [submission draft](submission.md) as the source for one searchable text PDF **if PDF is supported by the form**. Confirm allowed extensions first. Target under 1 MB, with a hard form limit of 10 MB. Use the release URL and quick start on page one, then the lifecycle table, approved request/response excerpts with metadata, and a short appendix containing release verification and the human decision. Replace relative links with public GitHub links pinned to the release commit. Check text search, page breaks, public links and actual byte size before uploading. No final upload file has been produced.
+
+For stronger chat evidence, request separate authorization for only the two linked Dec 1 research exchanges and the two Dec 13 dashboard turns associated with `a229ea0` → `36d874f`. Prefer developer-supplied, reviewed excerpts. For each, request the paired prompt and response, timestamp with timezone, reported model and effort, token fields with scope and source, and capability used. Keep selected settings separate. Leave absent values unknown. Do not discover sessions or publish raw histories. Confirm whether the form accepts missing metadata before submission.
+
+## Earlier milestones
 
 The earlier research, architecture decision and failed live experiments retain their original dates and conclusions. The current capture decision supersedes the historical live gate. This index links development evidence. The private application pack is separate and awaits disclosure review.
 
@@ -15,7 +33,7 @@ The earlier research, architecture decision and failed live experiments retain t
 
 **Supporting artifacts:** [Repository agent instructions](../AGENTS.md) and [Day 2 recovery harness](../experiments/day02_codex_capture.py). Reading the evidence requires no execution. The synthetic source embedded in the Day 3 evidence intentionally contains the privacy test markers; the zero-occurrence result applies to that experiment’s three generated pack files.
 
-## Lifecycle coverage
+## Lifecycle coverage through December 15, 2026
 
 | Stage | Current evidence |
 |---|---|
@@ -28,18 +46,20 @@ The earlier research, architecture decision and failed live experiments retain t
 | Ship | [Synthetic release rehearsal](automate/release-verification.md#ship) verified the pack and rejected tampering on `443800d`. Final revision, human release decision and shipment pending. |
 | Automate | [December 13 workflow execution](automate/release-verification.md#automate) and [machine-readable baseline result](automate/443800d.json). Exit 0 on `443800d`. The developer reported subsequent exact-revision verification at `e1f54d3`. [Production gate rehearsal](build/gate-verification.md#production-cli-rehearsal) exercised fresh verification on a disposable committed snapshot. Recheck the final committed candidate separately. |
 
-## File fingerprints for the repository snapshot
+## File fingerprints for the December 26 working snapshot
 
 SHA-256 over the exact file bytes, with paths relative to the repository root. These hashes support later comparisons to a separately kept copy. Editing both the documents and this index can replace the reference. The index excludes itself.
 
 ```text
+ea7252d3a9a61d6feed3d691c4767771f7a8e82d49bfdf11247ff6993bf4eaa3  evidence/build/gate-demo.md
+b3bd00562165a7c04fa9c163b5195c0036656eabf1a189c3cef97334c22be3e5  demo/shipping/prepare.sh
 1dbc255d822b4821dfba01d360094fb612ce6a6fedabc1227a4f2728d412555b  aibb/trust.py
 f798e7d8e2268619572638e1892e08f3716d561a30be6d75d726cb5b8b86551c  evidence/build/gate-verification.md
 5853149d2b50a834eb3f737b390c17d9304c67fda52c5b83e8127adba6fb1dfe  tests/test_gate_fresh.py
 69b60782d00ec47ba4aa66e3a5fd97c13b26ea831c07db04b5917be2327e3379  evidence/build/gate-evaluator.md
 05ad45adc7746296c5838100e3093366ed452251bf9ee1bdde29cb6b2780cfd1  aibb/check.py
 9eef631208d557f1c3119fb3f56a970360915e0471c66e0389b3dca9452bc758  tests/test_gate_check.py
-430b2610b1dd4c228962ad1a909e28875f2c4ee64c4e1329159e92816e213827  aibb/cli.py
+5c933511c8cc924f55e35296fa61ac65c615f4246284adca037b0b7d75afdda8  aibb/cli.py
 2ef924efab0ee75948c8e2efac176218a63dbe0a2e5e34301e13a09227ee6976  aibb/release.py
 466dd51e854efe87f74b16e2975acb2f5853f0ff90e34aaee7cc86297dfd46be  aibb/review.py
 724d6cfc331372112a0e08d506ab8687a026fb7d2859375451ab2a25cccc8a35  aibb/store.py
@@ -48,7 +68,7 @@ f798e7d8e2268619572638e1892e08f3716d561a30be6d75d726cb5b8b86551c  evidence/build
 c9d3667f863a4cc8cd53b06fb4ce10f48266ee788b6afbc60bf19c7ca538a28d  aibb/policy.py
 3403780651919a6eb689281ceffb7ed5939426dac3de855a5f3d0eb27f8ab47d  tests/test_gate_foundation.py
 9d3a22f31b08e4e1f84da10d47e869c21e311b4a66edf370d44e8fa60ac45669  evidence/build/dashboard-ux.md
-d750429429d9606adca2706e700c922fb5af44d5a5a2ae18e333dcde7f1031a4  aibb/dashboard.py
+746321f2f3dc6dbc3d913572a82cb79bf408b35fdfbe4aeb35a57b354b117125  aibb/dashboard.py
 3dc5e81778ee6cbcf9858f7657eec7b33f248a47275191689a2ac59be3af258e  aibb/dashboard.html
 3766d9177e0ec5dc1071f3289fb1e61c09f35a328053f5b30d8707d0fbc1d3bf  scripts/dashboard-demo.sh
 8b3568fa810560ad1b5ace4235a460cf6a9cafd4640b79c4252989de851af1fa  tests/test_dashboard.py
@@ -62,11 +82,11 @@ bcdb77ca5e2d89a5d18e949013e1feabcce22bcd5a12fd5812b46ded5c518d4b  evidence/under
 038a439129fb4db6c9e0adecd2e6d887b461db6fdf7f7efd2db711b8defd9c3c  evidence/understand/day-03.md
 5d040858e203caaa14ffebd468f37e938fc633815d888a896a01f9c8f19e60ee  evidence/understand/capture-alternatives.md
 ae9013c123fdd1f11f4a7e63af70ce5afc5af53e9da82cfe95d68c8044bd2c0c  experiments/day02_codex_capture.py
-8d2fa502bd660295f1b58f85426dcd90b2ce747d8249db2409b8e7518b03ccc6  AGENTS.md
-7093f9a66f7e6fc49e3060eb8e2c02020789a9678c5cdb508bff26f2e7238471  README.md
+e95c2430623b9409d61bb83a069f440877dbd27178c734a5c58fe053d5f5e241  AGENTS.md
+07e8512495eb5acecd17266d22f3c864168e414733462b18d867d19411ddb8dc  README.md
 346ffc3e99512ac52981d817bb257ab8d905043f8015956f1cdb9294bfa0565f  docs/plan/competition-mvp.md
 7085e599f1bea6272600fdbcedd23d6202b8c1dc6d2bdfe6885e84499874cd93  docs/plan/release-evidence-summary.md
-775b681f2f2583d7a93f2901c5a595bdbac6f99d996bf5bd8c4ba1ef7ec65965  evidence/plan/model-decisions.md
+dbc873e1e1fe6d7e28c79d9f70f3425fd0dabd5088cb8980d557f56610ea1d41  evidence/plan/model-decisions.md
 398aa2a3d0d9daacf0b00db51f6bf8ecccb083e7481fe441f701814233cb44f6  evidence/build/dogfood.md
 794ad52569602c22ada693082aa8555ebfced690343392b2f7c9350237d710d8  evidence/build/release-summary.md
 3ab899220cef18dd3985b82cbc89cd567e437b24a5190fd2e71f738334bfa8bb  scripts/verify_release.py
@@ -87,7 +107,26 @@ eff1923efeb13c6bc28b9cc0dcf595a1302355dcfd1f51dd42c070dd5e26901b  evidence/build
 7727483e1147ed8edf1768882afff067ba0f023f22217a2e277885028c090cab  evidence/build/dashboard.md
 6a68bebc803b6b02791e99ce3225d6239d6e6146b1500a0e336413af1d72415c  evidence/build/pack.md
 05dce044e85271e81717405ed020d370a670735cdc6e0bbf06f97cde843c0d65  evidence/build/session-import.md
+9308a14c508242ac4e4768c48e78658bdf452af04c2503e1a23e6241ea7efd01  aibb/gate_report.py
+4414c9a27248993b38978da33c73190b8e5b211b63f7cef7336a12dd9815780f  aibb/pack.py
+55c25b7f8f8a02063f5ad82a6276a96afec32b57389a85f9be36c5872750879a  tests/test_gate_report.py
+8890fccfd070fc9c24a235259d16daac4068ab52fc918d03f5243636ed29795d  evidence/build/historical-gate.md
+a9bde513c2fea9a7dcbdc9bbe6e0336f2711eaf1f755683ed0e9d7b3a1be48db  evidence/submission.md
 ```
+
+### Superseded index entries
+
+These values were present in the earlier working index. They are retained for historical comparison only. The demo script, CLI, dashboard and README had already diverged before the December 26 documentation update. The agent instructions and decision register were updated during preparation. The original dates of these individual fingerprints are unconfirmed.
+
+| File | Prior SHA-256 |
+|---|---|
+| `demo/shipping/prepare.sh` | `e7a13acdb663ba3d9e2a02185bf7bec70924e10a59a8c501cc4c23550508b7e0` |
+| `aibb/cli.py` | `430b2610b1dd4c228962ad1a909e28875f2c4ee64c4e1329159e92816e213827` |
+| `aibb/dashboard.py` | `d750429429d9606adca2706e700c922fb5af44d5a5a2ae18e333dcde7f1031a4` |
+| `AGENTS.md` | `8d2fa502bd660295f1b58f85426dcd90b2ce747d8249db2409b8e7518b03ccc6` |
+| `README.md` | `7093f9a66f7e6fc49e3060eb8e2c02020789a9678c5cdb508bff26f2e7238471` |
+| `evidence/plan/model-decisions.md` | `9dd849e4f62896cff610a762f8d6ada0cbdf16982dfcf12fd45b7e0befe19962` |
+
 
 ## Experiment A host preflight follow-up · December 1, 2026
 

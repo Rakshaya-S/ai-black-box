@@ -196,7 +196,7 @@ REASONS = {
     "definition_changed": "The test definition changed.",
     "revision_or_definition_changed": "The revision or test definition differs.",
     "input_changed": "The committed test input changed.",
-    "input_unavailable": "The committed input could not be read.",
+    "input_unavailable": "Synthetic clamp fixture unavailable. It may be absent from this revision or unreadable in the repository.",
     "attempt_input_unavailable": "The attempt lacks an input fingerprint.",
     "input_not_reviewed": "This input is outside the reviewed fixtures.",
     "repository_not_supplied": "No repository was supplied at export.",
@@ -267,7 +267,7 @@ def panel(run, report, current, head, sensitive, index):
 {'<small>Developer-confirmed</small>' if report['request'] else ''}</article>
 <article><h3>Committed changes</h3>{patch_html(report['diff'])}</article></div>
 <div class="comparison"><article><h3>Independent checks</h3>
-<p>Software behavior {badge(current['status'])}</p><p>{explanation(current['reason'])}</p>
+<p>Synthetic clamp behavior {badge(current['status'])}</p><p>{explanation(current['reason'])}</p>
 <small>Reviewed synthetic fixtures only · Target lookup across all runs</small>{applicable}
 <p class="entry"><strong>File integrity</strong> · {integrity}</p></article>
 <article><h3>Human review</h3>{reviews_html(report, sensitive)}</article></div>
@@ -310,7 +310,8 @@ def _release_check(check, title):
              "The summary shows the latest result for each distinct file check definition.")
     details = (f'<details class="entry"><summary>Check details ({len(rows)})</summary>'
                f'{code(check["check_name"])}<small>{scope}</small>{"".join(rows)}</details>')
-    return f'<article><h3>{title}</h3>{badge(check["status"])}{message}{details}</article>'
+    outcome = badge(check["status"]) if attempts else "No recorded attempt"
+    return f'<article><h3>{title}</h3>{outcome}{message}{details}</article>'
 
 
 def _release_review(review, total, report):
@@ -327,8 +328,11 @@ def _release_review(review, total, report):
     if review["superseded_attempt_ids"]:
         result += ('<p class="warning">Outdated citation. A later attempt or a change in test '
                    'definition or input can invalidate the reference.</p>')
-    if review["missing_attempt_ids"] or not latest["attempt_ids"]:
+    if review["missing_attempt_ids"]:
         result += '<p class="warning">Supporting attempts missing.</p>'
+    elif not latest["attempt_ids"]:
+        result += ("<p>No run-level attempts cited.</p>" if review["status"] == "approved"
+                   else "<p>Supporting attempts missing from review citations.</p>")
     result += (f'<details class="entry"><summary>Review details</summary>Review {code(latest["id"])}'
                f'<p>Cited attempts · {code(", ".join(latest["attempt_ids"]) or "None")}</p>')
     for key, title in (("superseded_attempt_ids", "Superseded"), ("missing_attempt_ids", "Missing")):
@@ -413,7 +417,7 @@ def _overview(summary):
     status = check["status"]
     review = summary["review"]
     decision = review["status"]
-    heading = "Evidence to check"
+    heading = "Additional run-level evidence"
     if decision == "rejected":
         heading = "Change rejected"
     elif decision == "changes_requested":
@@ -426,7 +430,7 @@ def _overview(summary):
     findings = [{
         "passed": "The synthetic behavior test passed for this revision.",
         "failed": "The synthetic behavior test failed for this revision.",
-        "missing": "No behavior test is recorded for this change.",
+        "missing": "No behavior test is recorded for the synthetic clamp fixture.",
         "stale": "The recorded behavior test no longer applies.",
         "incomplete": "The behavior test did not finish.",
         "unverified": "The behavior result could not be verified.",
@@ -467,6 +471,11 @@ def _overview(summary):
 def _recommendations(summary):
     heading, overview = _overview(summary)
     gaps = summary["gaps"]
+    history = summary["review"]["history"]
+    if history and not history[-1]["attempt_ids"]:
+        gaps = [g for g in gaps if not g.startswith("Review support is missing.")]
+    if "gate" in summary:
+        gaps = [g for g in gaps if not g.startswith(("Missing behavior evidence.", "Missing file integrity evidence."))]
     action = None
     if summary["behavior"]["status"] == "failed":
         action = "Investigate the failed behavior test and fix the issue."
@@ -478,7 +487,9 @@ def _recommendations(summary):
             action += " Rerun the test."
     actions = sorted(map(_action, gaps), key=lambda item: item[0])
     if action is None:
-        action = actions.pop(0)[1] if actions else "Review the separate repository regression results."
+        action = actions.pop(0)[1] if actions else (
+            "Run a fresh gate before deciding whether to release." if "gate" in summary
+            else "Review the separate repository regression results.")
     link = remaining = ""
     if actions:
         link = f'<a href="#gaps">{_count(len(actions), "more action")} ↓</a>'
@@ -488,6 +499,34 @@ def _recommendations(summary):
     lead = (f'<aside><div><strong>{safe(heading)}</strong><p>{safe(overview)}</p>'
             f'<p><b>Next step</b> · {safe(action)}</p></div>{link}</aside>')
     return lead, remaining
+
+
+def _historical_gate(gate):
+    if gate is None:
+        return ""
+    verification = gate.get("verification")
+    regression = label(gate["repository_regression"])
+    privacy = "Not reported"
+    fingerprints = f'Policy SHA-256 {code(gate["policy_sha256"])}'
+    if verification:
+        regression += f' · {verification["tests_run"]} tests run'
+        privacy = f'{label(verification["privacy"])} · {verification["privacy_passed"]}/4 passed'
+        fingerprints += f'<br>Verification definition SHA-256 {code(verification["definition_sha256"])}'
+    findings = ", ".join(label(item) for item in gate["finding_codes"])
+    return f"""
+<article aria-label="Historical release gate">
+<h3>Recorded release gate · {badge(gate["status"])}</h3>
+<p>User-supplied historical gate report. Origin not independently authenticated.
+Current release readiness was not evaluated by this export. A historical PASS cannot satisfy a future gate.</p>
+{revision_html(gate)}
+<p>Repository regression · {regression}<br>Privacy checks · {privacy}<br>
+Human review at check time · {label(gate.get("human_review", "not_reported"))}<br>
+Policy identity at check time · {label(gate["policy_identity"])}<br>
+Final consistency · {label(gate["final_consistency"])}</p>
+{f"<p>Findings · {findings}</p>" if findings else ""}
+<details><summary>Fingerprints</summary>{fingerprints}</details>
+<small>Run-level evidence and the latest stored review appear separately below.</small>
+</article>"""
 
 
 def release_html(summary, *, entries=(), sensitive=False):
@@ -517,13 +556,14 @@ def release_html(summary, *, entries=(), sensitive=False):
 <section class="release" aria-label="Release Evidence Summary">
 <div class="run-header"><h2>Release Evidence Summary</h2>{revision_html(summary)}</div>
 <p class="muted">{' · '.join(scope)}</p>{activity}
+{_historical_gate(summary.get("gate"))}
 {lead}
 <div class="comparison"><article><h3>Requested work</h3>{requests}</article>
 <article><h3>Committed changes</h3>{changes}</article></div>
-<div class="findings">{_release_check(summary['behavior'], 'Software behavior')}
+<div class="findings">{_release_check(summary['behavior'], 'Synthetic clamp behavior')}
 {_release_check(summary['integrity'], 'File integrity')}
 {_release_review(summary['review'], total, report)}</div>
-<p class="note">Repository regression results are recorded separately. These findings do not guarantee release safety.</p>
+<p class="note">Repository regression and run-level attempts are assessed separately. These findings do not guarantee release safety.</p>
 {remaining}
 <div class="sources">{_linked_runs(summary)}</div>
 </section>"""
@@ -534,8 +574,13 @@ def snapshot(db, *, repo=None, sensitive=False):
     return export_snapshot(db, repo=repo, sensitive=sensitive)[0]
 
 
-def export_snapshot(db, *, repo=None, sensitive=False, release_pair=None, prior_run=None):
+def export_snapshot(db, *, repo=None, sensitive=False, release_pair=None, prior_run=None, gate_files=None):
     """Collect timeline and optional release assessment from the same SQLite copy."""
+    if gate_files is not None:
+        from . import gate_report
+        if repo is None or release_pair is None:
+            raise ValueError("historical gate evidence requires a repository and release pair")
+        historical = gate_report.load(*gate_files, release_pair)
     with closing(sqlite3.connect(":memory:")) as copy:
         db.backup(copy)
         copy.row_factory = sqlite3.Row
@@ -543,6 +588,8 @@ def export_snapshot(db, *, repo=None, sensitive=False, release_pair=None, prior_
         if release_pair is None:
             return entries, None
         summary = release.assess(copy, entries, repo, release_pair, prior_run)
+        if gate_files is not None:
+            summary["gate"] = historical
         for run in summary["runs"]:
             turn = entries[run["timeline_index"] - 1]["run"].get("interactive_turn")
             if turn:
@@ -606,7 +653,7 @@ def render_snapshot(entries, *, summary=None, sensitive=False, head=None, contex
 {''.join(timeline)}</nav><div class="panels">{content}</div></div></section>""")
 
 
-def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior_run=None):
+def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior_run=None, gate_files=None):
     """Read stored evidence and create a new owner-only HTML file."""
     head = None
     if repo is not None:
@@ -615,7 +662,7 @@ def generate(db, output, *, repo=None, sensitive=False, release_pair=None, prior
         except ValueError:
             head = ""
     entries, summary = export_snapshot(db, repo=repo, sensitive=sensitive,
-                                       release_pair=release_pair, prior_run=prior_run)
+                                       release_pair=release_pair, prior_run=prior_run, gate_files=gate_files)
     page = render_snapshot(entries, sensitive=sensitive, head=head, summary=summary,
                            context=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
     try:
